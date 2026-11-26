@@ -46,7 +46,7 @@ prereq_state(x::NTuple{D}) where {D} =
 # The tag a stored-range kernel writes: a number naming the point's own
 # index and block, never zero. A point the launch never reached keeps the
 # zero `FieldSet` allocated it; a point reached with an index shifted by
-# `G` — the mistake the default and `closed = true` forms would make here —
+# `G` — the mistake the default form would make here —
 # gets some other point's tag.
 prereq_tag(idx::NTuple{D,<:Integer}, b::Integer) where {D} =
     1000000 * b + sum(ntuple(d -> idx[d] * 100^(d - 1), Val(D)))
@@ -117,10 +117,12 @@ end
         end
     end
 
-    # And the stored range is not the closed range asked for twice.
+    # The closed range is every block's own range in TreeAMR 0.3, so the
+    # `closed` keyword is gone, and passing it is refused with the reason.
     fs = FieldSet{Float64}(forest, 1; G=2, centering=cellcentered(D))
-    @test_throws "not both" map_blocks!(prereq_stored_kernel!, fs, fs.work, Val(D);
-                                        stored=true, closed=true)
+    @test_throws "no longer takes `closed`" map_blocks!(prereq_stored_kernel!, fs,
+                                                        fs.work, Val(D); stored=true,
+                                                        closed=true)
 end
 
 @testset "A field set is copied to the host without changing its layout: D=$D" for D in
@@ -159,7 +161,7 @@ end
     # these are the rest of the surface — the flux fixup, the
     # physical-boundary hook (this package is its first caller anywhere),
     # and the two reductions the criterion and the diagnostics go through.
-    for name in (:AllVariables, :InterfaceSchedule, :restrict_interfaces!,
+    for name in (:AllVariables, :UnifySchedule, :unify!,
                  :CellBoundary, :boundary_by_coordinates, :firing_boxes,
                  :block_mapreduce)
         @test name in names(TreeAMR)

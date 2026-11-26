@@ -1,7 +1,7 @@
 # Coarse-fine faces: the claim the package exists to make.
 #
 # Everything measured so far lives on a single-level mesh, where every face
-# is a same-level face and `restrict_interfaces!` has nothing to do — the
+# is a same-level face and `unify!` has nothing to do — the
 # entropy wave's two runs, with the fixup and without it, are bit-identical
 # there. This file puts a coarse-fine face in the way and measures what
 # changes, for a *system* of `D + 2` conservation laws rather than for

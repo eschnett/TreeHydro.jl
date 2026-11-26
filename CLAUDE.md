@@ -286,9 +286,10 @@ Each rule is explained in `CODE.md`, in the section named after it.
   that checkout and assuming the tests see it ("File layout").
 - **Three ghost widths, three off-by-`G`s**: `U` and `P` have `G = 2`, the
   fluxes `G = 0`, and `coordinates` takes stored indices ("Field sets").
-- **`map_blocks!` has three ranges** — owned, `closed = true`,
-  `stored = true` — and a kernel written for one is wrong under another
-  ("The right-hand side").
+- **`map_blocks!` has two ranges** — a block's own points (the `N + 1`
+  faces of a flux set's face dimension, both face planes, in TreeAMR
+  0.3) and `stored = true` — and a kernel written for one is wrong under
+  the other ("The right-hand side").
 - **The three RHS kernels carry `@inbounds`, and `@inbounds` does not
   reach into an `ntuple` closure**: write
   `ntuple(v -> @inbounds(prim[i..., v, b]), Val(D+2))`, not the annotation

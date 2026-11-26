@@ -119,7 +119,7 @@ end
         D in (1, 2)
     # The control that gives `interface_tests.jl`'s coarse-fine claim its
     # meaning.
-    # `restrict_interfaces!` replaces a coarse flux by the average of the
+    # `unify!` replaces a coarse flux by the average of the
     # fine fluxes across a coarse-fine face; on a single-level mesh there
     # is no such face, so switching it off must change *nothing*. If a
     # uniform run leaked without the fixup, the fixup would be covering for
