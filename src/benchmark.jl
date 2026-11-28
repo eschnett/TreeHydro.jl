@@ -153,12 +153,12 @@ function benchmark_phases(::Type{T}, ::Val{D}; N, roots, case::Symbol=:wave,
         ntuple(Val(D)) do d
             map_blocks!(flux_kernel!, p.fluxes[d], p.fluxes[d].work, p.P.work,
                         p.eos, p.floors, p.valD, p.valGP, p.valGF, Val(d),
-                        p.limiter, p.solver; closed=true)
+                        p.limiter, p.solver)
             nothing
         end
     end
     t_fixup = bestof() do
-        ntuple(d -> (restrict_interfaces!(p.fluxes[d], p.ischeds[d]); nothing),
+        ntuple(d -> (unify!(p.fluxes[d], p.ischeds[d]); nothing),
                Val(D))
     end
     t_div = bestof() do

@@ -88,7 +88,8 @@ the top of [HISTORY.md](HISTORY.md#milestones-and-steps).
 - **Exercise M8 end to end**, from a real downstream package using the
   public API only: a cell-centered state with `G = 2` and `Conservative`
   operators; `D` face-centered flux sets with `G = 0`;
-  `InterfaceSchedule` / `restrict_interfaces!`; `regrid!` over
+  `UnifySchedule` / `unify!` (TreeAMR 0.3; `InterfaceSchedule` /
+  `restrict_interfaces!` before it); `regrid!` over
   `fs => schedule` pairs, including `fs => nothing` for the sets that are
   merely resized; and the physical-boundary hook, which no downstream
   code has used yet (TreeWave is periodic throughout). The particular
@@ -206,7 +207,7 @@ measures), and that `map_blocks!(…; stored = true)` reaches every stored
 point with the kernel's index *as* the stored index, checked on a
 face-centered set with `G = (0, 1)` so that a per-dimension ghost width
 with a zero in it is what is tested. The rest of the M8 surface —
-`InterfaceSchedule`, `restrict_interfaces!`, `CellBoundary`,
+`UnifySchedule`, `unify!`, `CellBoundary`,
 `boundary_by_coordinates`, `firing_boxes`, `block_mapreduce` — is checked
 as a list of exported names, which is the cheapest thing that fails when a
 release moves under a rename.
@@ -1026,8 +1027,8 @@ steps added for the primitives — six in all, in this order:
     fill_ghosts!(U, schedule; boundary)              # (1) conserved ghosts
     con2prim!(P, U)                                  # (2) every stored cell, ghosts included
     for d in 1:D
-        map_blocks!(flux_kernel!, F_d, …; closed = true)   # (3) reconstruct + Riemann, N+1 faces
-        restrict_interfaces!(F_d, isched[d])         # (4) the fixup at coarse-fine faces
+        map_blocks!(flux_kernel!, F_d, …)            # (3) reconstruct + Riemann, N+1 faces
+        unify!(F_d, isched[d])                       # (4) the fixup at coarse-fine faces
     end
     map_blocks!(divergence_kernel!, U, statearray(du, U), …)  # (5) du = −Σ_d ΔF_d / h  (+ S = 0)
 
@@ -1073,16 +1074,21 @@ between them. What the writing settled:
   `evolve!` hands one record to every problem it builds.
 - **Three kernels, three ranges.** `con2prim_kernel!` runs under
   `stored = true` and its index *is* the stored index; `flux_kernel!` runs
-  under `closed = true`, one launch per direction with a constant
+  over the flux set's own range, one launch per direction with a constant
   `Val(d)`, and reads `P` at `c[d]−2 … c[d]+1` around face `I[d]`;
   `divergence_kernel!` runs over the owned range and writes straight into
   the state layout. The empty source slot is a comment on the line that
-  would carry `S(P)`. `map_blocks!`'s three ranges differ in what the
-  kernel adds: by default the owned cells, and the kernel adds `G[d]`;
-  under `closed = true` the `N+1` faces, and the kernel adds `G[d]`; under
+  would carry `S(P)`. `map_blocks!`'s two ranges differ in what the
+  kernel adds: by default a block's own points — the `N` cells of a
+  cell-like dimension, the `N+1` faces of a vertex-like one, both face
+  planes (TreeAMR 0.3, "Closed blocks", where the `closed` keyword this
+  launch took before is gone) — and the kernel adds `G[d]`; under
   `stored = true` every stored point including ghosts, and the kernel's
   index *is* the stored index — nothing to add. A kernel written for one
-  form is wrong under another.
+  form is wrong under the other. A face on a block face is a point the
+  flux set shares between the blocks on its two sides, each computing
+  its own copy, and `unify!` gives the coarse copy the fine faces'
+  average.
 - **Four helpers the driver will want** live beside the right-hand side
   rather than inside it: `update_primitives!(p, u)` is steps (0)–(2)
   alone, so a driver can refresh `P` for `λ_max` or for the refinement
@@ -1108,8 +1114,9 @@ integral, and the claim is made for all of them:
   single difference, same mesh and same step count — leaks by
   `1e-4 … 3e-5` of the scale, which is **1e8 to 1e9 times** the bound the
   fixup run meets. The **uniform control**: on a single-level mesh the two
-  runs agree bit for bit, since `restrict_interfaces!` has no coarse-fine
-  face to act on. All three are in [Measured results](#measured-results).
+  runs agree bit for bit, since `unify!` has no coarse-fine face to act
+  on: the two copies of a same-level face are computed from the same
+  values and are already one number. All three are in [Measured results](#measured-results).
   This is TreeAMR's M8b table, repeated for a system. The static mesh is
   the sharper measurement of the two — the moving one is the next item —
   because nothing but the fixup differs between the runs.
@@ -2980,8 +2987,9 @@ is a dependency of `bin/Project.toml` at all, and why a scratch environment
 that runs the benchmark must add it by name.
 
 `Project.toml` depends on `TreeAMR`, `KernelAbstractions`,
-`IMEXRungeKutta` and `TreeIOHDF5`: `TreeAMR = "0.2"` from the General
-registry — here, in `bin/` and in `showcase/` —, `KernelAbstractions =
+`IMEXRungeKutta` and `TreeIOHDF5`: `TreeAMR = "0.3"` — here, in `bin/`
+and in `showcase/` —, taken until 0.3 is registered from the checkout
+beside this one through a `[sources]` path entry, as TreeIOHDF5 is, `KernelAbstractions =
 "0.9.42"`, `IMEXRungeKutta = "1.3"` — the first release that runs
 `Float32x2`, see [Step 12](#step-12--precision) — and `TreeIOHDF5 =
 "0.1.0"`, TreeAMR's checkpoint functions, also from the General registry.
@@ -3236,7 +3244,7 @@ of `|Σ hᴰ U_v(t_end) − Σ hᴰ U_v(0)|`, in ulp of that variable's own scal
 
 Roundoff, and not growing with the step count — the drift per step *falls*
 as `N` rises. **With `fixup = false` every number above is bit-identical**,
-which is the uniform control: `restrict_interfaces!` has no coarse-fine
+which is the uniform control: `unify!` has no coarse-fine
 face to act on, so switching it off must change nothing, and the tests
 assert the two runs agree bit for bit rather than merely both conserving.
 No floor fired anywhere (`floor_hits == 0` in every run), so the
@@ -3349,7 +3357,7 @@ everything below is identical at one and at four threads.
 
 **Conservation, all `D + 2` integrals, and the negative control.** The
 entropy wave with `:none` and `p = 3` to `t = 1/4` (`t = 1/8` in `D = 3`).
-The two runs differ in the single line `p.fixup && restrict_interfaces!(…)`
+The two runs differ in the single line `p.fixup && unify!(…)`
 and agree on the mesh, the block count and the step count:
 
 | `D` | `N` | blocks | steps | worst drift with the fixup | worst drift without |

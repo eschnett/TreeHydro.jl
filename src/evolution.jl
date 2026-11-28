@@ -122,7 +122,7 @@ which is the decision recorded in "Riemann solver" in `CODE.md`: `:hllc`
 is the comparison, measured on the Kelvin–Helmholtz instability, not the
 baseline.
 
-`fixup = false` skips [`restrict_interfaces!`](@ref) and nothing else —
+`fixup = false` skips the flux sets' [`unify!`](@ref) and nothing else —
 the negative control for the conservation claim. `boundary` is the hook
 [`fill_ghosts!`](@ref) calls on ghost regions facing outside a
 non-periodic domain, or `nothing` for a fully periodic one.
@@ -148,7 +148,7 @@ struct HydroProblem{T,D,GU,GP,GF,LIM,RS,FU,FP,FL,SC,IS,SP,EOS,FLR,BC,ACC}
     P::FP                        # primitive + 2 diagnostic slots, same layout
     fluxes::FL                   # NTuple{D,FieldSet}, facecentered(D, d), G = 0
     schedule::SC
-    ischeds::IS                  # NTuple{D,InterfaceSchedule}
+    ischeds::IS                  # NTuple{D,UnifySchedule}
     spacings::SP                 # per block, wherever the kernels run
     eos::EOS
     floors::FLR
@@ -239,7 +239,7 @@ function HydroProblem(U::FieldSet{T,D}, ops::Operators; eos::EquationOfState,
         "closed-range values only; got G=$(map(f -> f.G, fluxes))."))
 
     schedule = GhostSchedule(U, ops)
-    ischeds = ntuple(d -> InterfaceSchedule(fluxes[d]), D)
+    ischeds = ntuple(d -> UnifySchedule(fluxes[d]), D)
     spacings = to_backend(backend, block_spacings(forest, T))
     GU, GP, GF = U.G, P.G, first(fluxes).G
     return HydroProblem{T,D,GU,GP,GF,limiter,riemann,typeof(U),typeof(P),
@@ -298,7 +298,9 @@ end
 # direction, launched over the flux set's **closed** range, so `I[d]` runs
 # over `1 … N+1` and the transverse indices over `1 … N` — a block computes
 # the flux on both of its own faces, and making the two sides of a
-# coarse-fine face agree afterwards is `restrict_interfaces!`'s job.
+# coarse-fine face agree afterwards is `unify!`'s job: the face is a
+# point the flux set shares between the blocks on its two sides
+# (TreeAMR 0.3), and the coarse copy takes the fine faces' average.
 #
 # Face `I[d]` lies between cells `I[d]−1` and `I[d]`; cell `i` of `P` is
 # stored at `i + GP[e]` per dimension, the face at `I[e] + GF[e]`.
@@ -382,7 +384,7 @@ as "The right-hand side" in `CODE.md` sets it out:
     fill_ghosts!(U, schedule; boundary)     # (1) conserved ghosts
     con2prim over every stored cell         # (2) primitives, ghosts included
     for d in 1:D                            # (3) reconstruct + Riemann
-        restrict_interfaces!(F_d, …)        # (4) the fixup, unless fixup = false
+        unify!(F_d, …)                      # (4) the fixup, unless fixup = false
     end
     du = −Σ_d ΔF_d / h                      # (5) the divergence
 
@@ -408,9 +410,8 @@ function hydro_rhs!(du, u, p::HydroProblem{T,D}, t) where {T,D}
                 stored=true)
     ntuple(Val(D)) do d
         map_blocks!(flux_kernel!, p.fluxes[d], p.fluxes[d].work, p.P.work, p.eos,
-                    p.floors, p.valD, p.valGP, p.valGF, Val(d), p.limiter, p.solver;
-                    closed=true)
-        p.fixup && restrict_interfaces!(p.fluxes[d], p.ischeds[d])
+                    p.floors, p.valD, p.valGP, p.valGF, Val(d), p.limiter, p.solver)
+        p.fixup && unify!(p.fluxes[d], p.ischeds[d])
         nothing
     end
     map_blocks!(divergence_kernel!, p.U, statearray(du, p.U),
