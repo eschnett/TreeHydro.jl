@@ -45,6 +45,7 @@ the top of [HISTORY.md](HISTORY.md#milestones-and-steps).
   - [What has a GRMHD counterpart, and what is deliberately not used](#what-has-a-grmhd-counterpart-and-what-is-deliberately-not-used)
 - [The right-hand side](#the-right-hand-side)
 - [Conservation at coarse-fine faces](#conservation-at-coarse-fine-faces)
+- [Every stored state is unified](#every-stored-state-is-unified)
 - [Operator order](#operator-order)
 - [Boundaries](#boundaries)
 - [The cases](#the-cases)
@@ -207,7 +208,7 @@ measures), and that `map_blocks!(…; stored = true)` reaches every stored
 point with the kernel's index *as* the stored index, checked on a
 face-centered set with `G = (0, 1)` so that a per-dimension ghost width
 with a zero in it is what is tested. The rest of the M8 surface —
-`UnifySchedule`, `unify!`, `CellBoundary`,
+`UnifySchedule`, `unify!`, `isunified`, `CellBoundary`,
 `boundary_by_coordinates`, `firing_boxes`, `block_mapreduce` — is checked
 as a list of exported names, which is the cheapest thing that fails when a
 release moves under a rename.
@@ -1021,7 +1022,7 @@ eigenvectors in closed form.
 ## The right-hand side
 
 The conservative RHS of TreeAMR's "Application interface", with two
-steps added for the primitives — six in all, in this order:
+steps added for the primitives — seven in all, in this order:
 
     scatter!(U, u)                                   # (0) state → working array
     fill_ghosts!(U, schedule; boundary)              # (1) conserved ghosts
@@ -1031,6 +1032,7 @@ steps added for the primitives — six in all, in this order:
         unify!(F_d, isched[d])                       # (4) the fixup at coarse-fine faces
     end
     map_blocks!(divergence_kernel!, U, statearray(du, U), …)  # (5) du = −Σ_d ΔF_d / h  (+ S = 0)
+    unify!(du, U, schedule)                          # (6) keep the state unified; no bit changes here
 
 Step (3) fuses reconstruction and flux into one kernel per direction, as
 the Burgers flux kernel does: at face `i` of the closed range it reads
@@ -1055,7 +1057,7 @@ widths, the limiter and the Riemann solver. It is rebuilt after every
 regrid and takes the existing `P` and `F_d` when it is, since `regrid!`
 already resized them.
 
-`src/evolution.jl`, in `hydro_rhs!`, is the six steps above with nothing
+`src/evolution.jl`, in `hydro_rhs!`, is the seven steps above with nothing
 between them. What the writing settled:
 
 - **`HydroProblem(U, ops; eos, floors, limiter, riemann = :hlle, fixup =
@@ -1152,6 +1154,57 @@ integral, and the claim is made for all of them:
   drift so that a run that conserved *because* nothing interesting
   happened is distinguishable from one that conserved through a strong
   shock.
+
+## Every stored state is unified
+
+TreeAMR's rule, which every application and companion package keeps
+(TreeAMR's [`docs/src/unified.md`](https://github.com/eschnett/TreeAMR.jl/blob/main/docs/src/unified.md)):
+**every state an application stores is unified at all times** — every copy
+of a point that several blocks share holds the value the fill would give
+it. Under closed blocks a point on a block face is such a point, and the
+state vector stores every copy; an integrator moves each copy with its own
+block's right-hand side, and the fill makes them one number in the working
+array but never in `u`. So every right-hand side ends with `unify!(du, …)`,
+and every other write of the state is unified after it.
+
+Here the rule holds by construction. The evolved state is one
+cell-centered set, and a cell-centered set has no shared point: a cell
+average lies half a cell in from every face and belongs to one block — at
+a coarse-fine face, at a mirror and across the periodic wrap alike. So:
+
+- **Step (6) of the right-hand side changes no bit.** `unify!(du, U,
+  schedule)` finds no shared point of `U` in the schedule and returns
+  before any launch or message, so it is no collective round under MPI
+  here, and a rank with no blocks passes through it. It is made anyway:
+  the rule asks it of every right-hand side, and it is the line GRMHD's
+  state cannot do without — constrained transport adds a face-centered
+  `B`, whose face values are shared points. It does not depend on
+  `fixup`.
+- **The rule's other obligations have nothing to act on.** There is no
+  prescribed wall: the Dirichlet boundary is a hook that fills ghost
+  cells, and a mirror is a parity on the ghost fill
+  ([Boundaries](#boundaries)). Initial data, the atmosphere reset, a
+  regrid's `gather!` and a restart all write cell values, each of which
+  has one copy, and nothing in the package unifies or settles a state
+  before reading it. A set with shared points added to the state would
+  need each of those writes unified — the reset only where it wrote, so
+  that the bit-identity with `:none` survives ([Floors and the
+  atmosphere](#floors-and-the-atmosphere)).
+- **The flux sets are not state.** They do have shared points — every
+  face on a block face — and step (4) unifies them; `fixup = false` leaves
+  the two copies of a coarse-fine face apart on purpose, as the negative
+  control of [Conservation at coarse-fine
+  faces](#conservation-at-coarse-fine-faces). They are scratch, rewritten
+  at every evaluation and read only by the divergence kernel.
+
+`test/reflecting_tests.jl` checks the premise at `t = 0` and at the end of
+every chunk of the tracked Kelvin–Helmholtz half box — two mirrors, the
+periodic wrap, a two-level mesh regridded every chunk: TreeAMR's
+`isunified`, which unifies the shared planes in place, compares with zero
+tolerance and restores them, and is why the compat bound is 0.3.3. The
+test guards the premise rather than the arithmetic: a set with shared
+points added to the state, or a `unify!` that writes a cell-centered set,
+fails there first.
 
 ## Operator order
 
@@ -2820,7 +2873,7 @@ one in a sum line of the two-rank file — fails both.
 | `src/sedov_reference.jl` | the similarity law `ξ₀`, its exponent, the energy integral's quadrature and the parametric profile, host `Float64` |
 | `src/entropywave.jl`, `src/sod.jl`, `src/sedov.jl`, `src/kelvinhelmholtz.jl` | the four cases: initial data, parameters, references, per-case diagnostics |
 | `src/benchmark.jl` | `benchmark_phases` (per-phase timings of a step, after TreeWave's) and `benchmark_driver` (a whole tracked blast) |
-| `test/` | one `*_tests.jl` per case holding its unit, structural and physics claims together, plus `reset_tests.jl` for the atmosphere reset (which belongs to no case: its claims are about the floors, the integrator's hooks and the accounting), `stepping_tests.jl` for the integrator, `threading_tests.jl`, `device_tests.jl` and the standalone `thread_workload.jl`; `type_tests.jl` for the precision table; `checkpoint_tests.jl` and the standalone `restart_workload.jl` for checkpoint and restart; `reflecting_tests.jl` for the parity tables and the Kelvin–Helmholtz half box against the full box; `mpi_tests.jl`, the standalone `mpi_workload.jl` it runs under `mpiexec -n 3` and its launcher `mpi_jobs.jl`, for rank-count independence |
+| `test/` | one `*_tests.jl` per case holding its unit, structural and physics claims together, plus `reset_tests.jl` for the atmosphere reset (which belongs to no case: its claims are about the floors, the integrator's hooks and the accounting), `stepping_tests.jl` for the integrator, `threading_tests.jl`, `device_tests.jl` and the standalone `thread_workload.jl`; `type_tests.jl` for the precision table; `checkpoint_tests.jl` and the standalone `restart_workload.jl` for checkpoint and restart; `reflecting_tests.jl` for the parity tables, the Kelvin–Helmholtz half box against the full box, and the unified state; `mpi_tests.jl`, the standalone `mpi_workload.jl` it runs under `mpiexec -n 3` and its launcher `mpi_jobs.jl`, for rank-count independence |
 | `.github/workflows/CI.yml` | the one workflow, two jobs: `test` runs the whole suite at Julia 1.13 on Linux at one thread and at four, adding macOS off pull requests; `viewer` instantiates `bin/` and renders every figure |
 | `bin/visualize1d.jl` | the shock tube against the exact solution, per block, coloured by level, with `τ` and the conserved totals against time |
 | `bin/visualize2d.jl` | the Kelvin–Helmholtz filmstrip and diagnostics; the Sedov filmstrip and radial scatter (`--case=`); either as a movie (`--movie`) |
@@ -2934,8 +2987,8 @@ File by file, with the names to grep for:
   `exact_riemann_tests.jl`, `sod_tests.jl`, `interface_tests.jl`,
   `refinement_tests.jl`, `driver_tests.jl`, `sedov_tests.jl`,
   `kelvinhelmholtz_tests.jl`, `reflecting_tests.jl` (the parity tables,
-  and the half box against the full box — to roundoff, not bit for bit,
-  and why), `type_tests.jl` (every case at `Float64`,
+  the half box against the full box — to roundoff, not bit for bit,
+  and why — and the state unified at every chunk), `type_tests.jl` (every case at `Float64`,
   `Float32` and `Float32x2`), `checkpoint_tests.jl` (restart chains
   against the uninterrupted run, a restart with a changed criterion, a
   finished run continued, the rotation, the refusals; it
@@ -2987,12 +3040,13 @@ is a dependency of `bin/Project.toml` at all, and why a scratch environment
 that runs the benchmark must add it by name.
 
 `Project.toml` depends on `TreeAMR`, `KernelAbstractions`,
-`IMEXRungeKutta` and `TreeIOHDF5`: `TreeAMR = "0.3"` — here, in `bin/`
-and in `showcase/` —, taken until 0.3 is registered from the checkout
-beside this one through a `[sources]` path entry, as TreeIOHDF5 is, `KernelAbstractions =
+`IMEXRungeKutta` and `TreeIOHDF5`: `TreeAMR = "0.3.3"` — here, in `bin/`
+and in `showcase/` — the first release with `isunified` (see [Every stored
+state is unified](#every-stored-state-is-unified)), `KernelAbstractions =
 "0.9.42"`, `IMEXRungeKutta = "1.3"` — the first release that runs
 `Float32x2`, see [Step 12](#step-12--precision) — and `TreeIOHDF5 =
-"0.1.0"`, TreeAMR's checkpoint functions, also from the General registry.
+"0.2"`, TreeAMR's checkpoint functions, also from the General registry
+(0.2.2 is the first that accepts TreeAMR 0.3.3, and the resolver finds it).
 IMEXRungeKutta is not registered and is located by a `[sources]` entry
 pinning its `main` — the only pin in the package environment — and a
 path-tracked dependency's `[sources]` is honoured, so `bin/` and the

@@ -15,7 +15,9 @@
 #     odd in the mirror, a wall in the wrong place, a mesh that refines
 #     differently on the two sides;
 #   * a wall that leaks mass or energy through the face it mirrors;
-#   * a half box accepted under a seed it does not stand for.
+#   * a half box accepted under a seed it does not stand for;
+#   * a stored state that is not unified at a mirror, a coarse-fine face or
+#     the periodic wrap, which TreeAMR's rule forbids.
 #
 # The numbers in the comments are in `CODE.md` under "Reflecting walls,
 # measured"; a changed number is a regression.
@@ -30,15 +32,26 @@ const REFL_OPS = Operators(family=Conservative, prolongation=3, restriction=2)
 const REFL_KH = (N=8, roots=4, chunk=1 // 200, t_end=1 // 5,
                  refine_tol=2 // 25, coarsen_tol=1 // 50)
 
-refl_kh(; half, cap) =
+refl_kh(; half, cap, observer=nothing) =
     kh_run(Float64, Val(2); N=REFL_KH.N, ops=REFL_OPS, chunk=REFL_KH.chunk,
            maxlevel_cap=cap, refine_tol=REFL_KH.refine_tol,
            coarsen_tol=REFL_KH.coarsen_tol, t_end=REFL_KH.t_end,
-           roots=REFL_KH.roots, seed=:mirrored, half=half)
+           roots=REFL_KH.roots, seed=:mirrored, half=half, observer=observer)
+
+# Whether the state the tracked half box hands its observer — at `t = 0` and
+# at the end of every chunk, before the regrid — is unified: TreeAMR's
+# `isunified`, which is `isequal(u, unify!(copy(u), …))` computed in place,
+# with zero tolerance.
+const HALF_KH_UNIFIED = Bool[]
+
+function refl_record_unified(pr, t, u)
+    push!(HALF_KH_UNIFIED, isunified(u, pr.U, pr.schedule))
+    return nothing
+end
 
 const HALF_KH_UNIFORM = refl_kh(; half=true, cap=0)
 const FULL_KH_UNIFORM = refl_kh(; half=false, cap=0)
-const HALF_KH_TRACKED = refl_kh(; half=true, cap=2)
+const HALF_KH_TRACKED = refl_kh(; half=true, cap=2, observer=refl_record_unified)
 const FULL_KH_TRACKED = refl_kh(; half=false, cap=2)
 
 # Every owned cell of a conserved set, keyed by its centre. The centres of
@@ -209,6 +222,21 @@ end
         @test (x.r.floor_hits, x.r.reset_hits, x.r.ghost_hits) == (0, 0, 0)
         @test x.r.injection == (0.0, 0.0, 0.0, 0.0)
     end
+end
+
+@testset "The conserved state is unified at every chunk, at mirrors and coarse-fine faces" begin
+    # TreeAMR's rule: every copy of a point that several blocks share holds
+    # the value the fill would give it, in every state an application stores.
+    # The conserved state is cell-centered and has no shared point — a cell
+    # sits half a cell in from every face, on one block — so `unify!` must
+    # change no bit of it: at the two mirrors, across the periodic wrap, at
+    # every coarse-fine face of the tracked mesh and after every regrid. What
+    # this guards is the premise, not the arithmetic: a set with shared
+    # points added to the state, or a `unify!` that writes a cell-centered
+    # one, fails here before it shows up as a drifted number elsewhere. See
+    # "Every stored state is unified" in `CODE.md`.
+    @test length(HALF_KH_UNIFIED) == length(HALF_KH_TRACKED.ts) > 1
+    @test all(HALF_KH_UNIFIED)
 end
 
 @testset "A half box is refused under a seed it does not stand for" begin

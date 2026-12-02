@@ -34,7 +34,7 @@ on the host, and the answer is bit-identical at any thread count.
 scheme runs and conserves
 on a mesh that follows the solution: the equation of state, the two state
 conversions and the floors, the MUSCL reconstruction with its three
-limiters, the three Riemann solvers, the six-step right-hand side with its
+limiters, the three Riemann solvers, the seven-step right-hand side with its
 three kernels, SSPRK33 in time with the atmosphere reset in its limiter
 hook, the interface flux restriction that makes
 a coarse-fine face conserve, the Löhner refinement criterion with its

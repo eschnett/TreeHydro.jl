@@ -1,5 +1,5 @@
 # The right-hand side: the three field sets, the three kernels that write
-# them, and the six steps that call the kernels in order.
+# them, and the seven steps that call the kernels in order.
 #
 # This is the first file that touches the mesh. Everything before it is
 # pointwise arithmetic on tuples — an equation of state, two conversions,
@@ -377,7 +377,7 @@ end
 """
     hydro_rhs!(du, u, p::HydroProblem, t)
 
-The six-step conservative right-hand side, written out by the application
+The seven-step conservative right-hand side, written out by the application
 as "The right-hand side" in `CODE.md` sets it out:
 
     scatter!(U, u)                          # (0) state → working array
@@ -387,6 +387,7 @@ as "The right-hand side" in `CODE.md` sets it out:
         unify!(F_d, …)                      # (4) the fixup, unless fixup = false
     end
     du = −Σ_d ΔF_d / h                      # (5) the divergence
+    unify!(du, U, schedule)                 # (6) keep the state unified
 
 There is no `semidiscretize`-style wrapper, here as everywhere: the mesh
 supplies the launches and the exchange, the application supplies the
@@ -398,6 +399,15 @@ previous one; the atmosphere reset that does touch the state acts on the
 *stage* vector from inside the integrator's limiter hook, which is where
 the method defines that to happen (see "Floors and the atmosphere" in
 `CODE.md`).
+
+**Step (6) changes no bit, and is there anyway.** TreeAMR's rule is that
+every state an application stores is unified at all times — every copy of a
+point that several blocks share holds the value the fill would give it —
+and that every right-hand side ends with this call. A cell-centered set has
+no shared point, so `u` is unified by construction and the call returns
+before any launch or message; it is the line a state with a staggered field
+in it, GRMHD's face-centered `B`, cannot do without. Unlike step (4) it does
+not depend on `fixup`. See "Every stored state is unified" in `CODE.md`.
 
 The `ntuple` over `Val(D)` is not decoration: it unrolls the direction loop
 so that each launch gets a *constant* `Val(d)`, which is what the flux
@@ -416,6 +426,7 @@ function hydro_rhs!(du, u, p::HydroProblem{T,D}, t) where {T,D}
     end
     map_blocks!(divergence_kernel!, p.U, statearray(du, p.U),
                 map(f -> f.work, p.fluxes), p.spacings, p.valD, p.valGF)
+    unify!(du, p.U, p.schedule)
     return nothing
 end
 
