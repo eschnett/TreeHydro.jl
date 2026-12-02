@@ -158,10 +158,11 @@ end
     # A name list rather than a call: every one of these is reached for in
     # steps 1–9, and the cheapest place to find out that an upstream
     # release renamed one is here. `AllVariables` and the stored launch are exercised above;
-    # these are the rest of the surface — the flux fixup, the
-    # physical-boundary hook (this package is its first caller anywhere),
-    # and the two reductions the criterion and the diagnostics go through.
-    for name in (:AllVariables, :UnifySchedule, :unify!,
+    # these are the rest of the surface — the flux fixup, the check that a
+    # stored state is unified (TreeAMR 0.3.3), the physical-boundary hook
+    # (this package is its first caller anywhere), and the two reductions the
+    # criterion and the diagnostics go through.
+    for name in (:AllVariables, :UnifySchedule, :unify!, :isunified,
                  :CellBoundary, :boundary_by_coordinates, :firing_boxes,
                  :block_mapreduce)
         @test name in names(TreeAMR)

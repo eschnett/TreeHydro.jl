@@ -298,6 +298,11 @@ Each rule is explained in `CODE.md`, in the section named after it.
   `@inbounds` anywhere else in `src/` without the same argument from
   `map_blocks!`'s contract and the ghost widths ("Bounds checking in the
   kernels").
+- **Every stored state is unified (TreeAMR's rule), and `hydro_rhs!` ends
+  with `unify!(du, U, schedule)`**, which changes no bit on the
+  cell-centered state: keep it, and a set with shared points added to the
+  state needs every other write unified too, the reset only where it wrote
+  ("Every stored state is unified").
 - **The RHS never mutates `u`.** The reset lives in the integrator's two
   limiter hooks and after `regrid!`; the RHS-level floor on `P` and the
   reset on `U` are two mechanisms on purpose — do not merge them, and keep

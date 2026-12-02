@@ -35,6 +35,7 @@ steps](#milestones-and-steps).
   - [What has a GRMHD counterpart](#what-has-a-grmhd-counterpart)
 - [The right-hand side](#the-right-hand-side)
 - [Conservation at coarse-fine faces](#conservation-at-coarse-fine-faces)
+- [Every stored state is unified](#every-stored-state-is-unified)
 - [Operator order](#operator-order)
 - [Boundaries](#boundaries)
 - [The cases](#the-cases)
@@ -495,6 +496,32 @@ control in step 3. Step 5 noted: "What step 5 does *not* cover, because it
 has no driver yet, is a refined region that *follows* a shock with regrids
 in between; that is step 7's". Step 7 measured the moving mesh. That the
 momentum's scale can be zero too was an amendment of step 5.
+
+## Every stored state is unified
+
+On 2026-12-01 Erik made it a rule for every application and companion
+package of TreeAMR that every stored state is unified at all times
+(TreeAMR's `docs/src/unified.md`). It replaced the decision of 2026-11-27,
+recorded in TreeAMR's migration note to 0.3, that TreeAMR does not unify a
+state for an application and that one `unify!` per read is the cheapest:
+that convention was enforced by nothing, and TreeGeneralizedHarmonic's
+`evolve!` recorded copies of a shared point that had never been settled,
+differing at a refined brick's coarse-fine face by as much as `du` itself.
+
+TreeHydro adopted it the same day. `hydro_rhs!` gained step (6),
+`unify!(du, U, schedule)`, and `test/reflecting_tests.jl` the check at
+every chunk of the tracked half box. Neither changed a number: the state
+is cell-centered, has no shared point, and was unified all along, so the
+drift the rule was written against never occurred here. The other
+obligations — a prescribed wall's `du`, a `unify!` after initial data,
+the reset and a restart, and dropping any settle before a read — found
+nothing to act on. TreeAMR's `isunified`, which the rule names for the
+check, arrived in TreeAMR 0.3.3 the same day, but TreeIOHDF5 0.2.1 pinned
+TreeAMR to 0.3.0 and 0.3.1, so the test first spelled out `isequal(u,
+unify!(copy(u), …))`, which is what `isunified` computes. TreeIOHDF5 0.2.2
+accepted 0.3.3; the test then took `isunified`, and the compat bound in
+`Project.toml`, `bin/` and `showcase/` rose to `TreeAMR = "0.3.3"`. Before
+that, the bound had been `"0.3"` since the move to closed blocks.
 
 ## Operator order
 
