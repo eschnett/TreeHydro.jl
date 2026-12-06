@@ -25,7 +25,7 @@
 # line of sums is compared number by number to roundoff, and its text
 # exactly.
 
-isdefined(@__MODULE__, :take_mpi_job!) || include("mpi_jobs.jl")
+include("mpi_jobs.jl")
 
 # The numbers in a line, and the line with each of them replaced by `#`,
 # so that two lines of sums are the same line exactly when their skeletons
@@ -44,7 +44,7 @@ mpi_numbers(line) = [parse(Float64, m.match) for m in eachmatch(MPI_NUMBER, line
 mpi_agree(a, b) = isapprox(a, b; rtol=1e-12, atol=1e-14)
 
 @testset "A distributed run is the serial run, at every rank count" begin
-    files = finish_mpi_workload(take_mpi_job!())
+    files = finish_mpi_workload(launch_mpi_workload())
     serial = files[0]
     # Every case reached its end, the serial run included.
     @test length(serial) ≥ 60

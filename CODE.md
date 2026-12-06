@@ -2873,8 +2873,9 @@ one in a sum line of the two-rank file — fails both.
 | `src/sedov_reference.jl` | the similarity law `ξ₀`, its exponent, the energy integral's quadrature and the parametric profile, host `Float64` |
 | `src/entropywave.jl`, `src/sod.jl`, `src/sedov.jl`, `src/kelvinhelmholtz.jl` | the four cases: initial data, parameters, references, per-case diagnostics |
 | `src/benchmark.jl` | `benchmark_phases` (per-phase timings of a step, after TreeWave's) and `benchmark_driver` (a whole tracked blast) |
-| `test/` | one `*_tests.jl` per case holding its unit, structural and physics claims together, plus `reset_tests.jl` for the atmosphere reset (which belongs to no case: its claims are about the floors, the integrator's hooks and the accounting), `stepping_tests.jl` for the integrator, `threading_tests.jl`, `device_tests.jl` and the standalone `thread_workload.jl`; `type_tests.jl` for the precision table; `checkpoint_tests.jl` and the standalone `restart_workload.jl` for checkpoint and restart; `reflecting_tests.jl` for the parity tables, the Kelvin–Helmholtz half box against the full box, and the unified state; `mpi_tests.jl`, the standalone `mpi_workload.jl` it runs under `mpiexec -n 3` and its launcher `mpi_jobs.jl`, for rank-count independence |
-| `.github/workflows/CI.yml` | the one workflow, two jobs: `test` runs the whole suite at Julia 1.13 on Linux at one thread and at four, adding macOS off pull requests; `viewer` instantiates `bin/` and renders every figure |
+| `test/` | one `*_tests.jl` per case holding its unit, structural and physics claims together, plus `reset_tests.jl` for the atmosphere reset (which belongs to no case: its claims are about the floors, the integrator's hooks and the accounting), `stepping_tests.jl` for the integrator, `threading_tests.jl`, `device_tests.jl` and the standalone `thread_workload.jl`; `type_tests.jl` for the precision table; `checkpoint_tests.jl` and the standalone `restart_workload.jl` for checkpoint and restart; `helpers/common.jl`, `test_groups.jl` and `runtests.jl` for the suite's layout; `reflecting_tests.jl` for the parity tables, the Kelvin–Helmholtz half box against the full box, and the unified state; `mpi_tests.jl`, the standalone `mpi_workload.jl` it runs under `mpiexec -n 3` and its launcher `mpi_jobs.jl`, for rank-count independence |
+| `.github/workflows/CI.yml` | the one workflow: the quick tier on pull requests and `main` in two Linux jobs; on a schedule, the gate tier on Linux at one thread and at four, macOS and coverage, and `viewer`, which instantiates `bin/` and renders every figure |
+| `jobs/gate.toml`, `jobs/gate-gpu.toml`, `ci/gate.sh` | the gate: the gate tier on a cluster's CPU node (bounds-checked, threaded, the site's MPI) and the device tests on its GPU, submitted and posted as a commit status by TreeAMR's script |
 | `bin/visualize1d.jl` | the shock tube against the exact solution, per block, coloured by level, with `τ` and the conserved totals against time |
 | `bin/visualize2d.jl` | the Kelvin–Helmholtz filmstrip and diagnostics; the Sedov filmstrip and radial scatter (`--case=`); either as a movie (`--movie`) |
 | `bin/backend.jl`, `bin/Project.toml` | as in TreeWave |
@@ -2980,8 +2981,15 @@ File by file, with the names to grep for:
   `seed = :mcnally | :mirrored` and `HydroCase(w; half = true)`, the
   reflecting half box, which refuses McNally's seed.
 - `src/benchmark.jl` (`benchmark_phases`, `benchmark_driver`).
-- Tests, **one suite run whole**, included by `test/runtests.jl` in the
-  dependency order: `precision_tests.jl`, `prerequisite_tests.jl`,
+- Tests, in tiers ([Testing](#testing)): `test/runtests.jl` runs the
+  files of the run's tier in processes laid out by TreeAMR's shared test
+  code, or the files it is given in one process; `test/test_groups.jl`
+  lists every file with its weight, its tier and whether it spawns;
+  `test/helpers/common.jl`, which every process includes first, holds the
+  packages every file uses and what more than one file builds on
+  (`evolution_ops`, `reset_ops`, `reset_floors`, `vacuum_setup`). Every
+  file runs on its own after it. The files, in the order a single process
+  runs them: `precision_tests.jl`, `prerequisite_tests.jl`,
   `eos_tests.jl`, `riemann_tests.jl`, `evolution_tests.jl`,
   `reset_tests.jl`, `stepping_tests.jl`, `entropywave_tests.jl`,
   `exact_riemann_tests.jl`, `sod_tests.jl`, `interface_tests.jl`,
@@ -2989,21 +2997,19 @@ File by file, with the names to grep for:
   `kelvinhelmholtz_tests.jl`, `reflecting_tests.jl` (the parity tables,
   the half box against the full box — to roundoff, not bit for bit,
   and why — and the state unified at every chunk), `type_tests.jl` (every case at `Float64`,
-  `Float32` and `Float32x2`), `checkpoint_tests.jl` (restart chains
-  against the uninterrupted run, a restart with a changed criterion, a
-  finished run continued, the rotation, the refusals; it
-  reruns the standalone `test/restart_workload.jl` in a subprocess at the
-  other thread count), `device_tests.jl` (every driver against the
-  host; the CPU stands in unless `TREEHYDRO_TEST_BACKEND` names a device),
-  `threading_tests.jl`, which reruns the standalone
-  `test/thread_workload.jl` in a subprocess at the other thread count, and
-  `mpi_tests.jl`, which collects the standalone
-  `test/mpi_workload.jl` run under `mpiexec -n 3` by `test/mpi_jobs.jl` —
-  started at the top of `runtests.jl` where the machine has 8+ threads and
-  24+ GB, so that it compiles beside the suite, and run at the end
-  otherwise (`TREEHYDRO_TEST_MPI_CONCURRENT=0/1` decides by hand).
-  Before any of them, a testset refuses two files defining the same
-  top-level `const` (see [Testing](#testing)).
+  `Float32` and `Float32x2`), `device_tests.jl` (every driver against the
+  host; the CPU stands in unless `TREEHYDRO_TEST_BACKEND` names a device,
+  and `TREEHYDRO_TEST_T` picks one type), `checkpoint_tests.jl` (restart
+  chains against the uninterrupted run, a restart with a changed
+  criterion, a finished run continued, the rotation, the refusals), and
+  the two that spawn: `threading_tests.jl`, which reruns the standalone
+  `test/thread_workload.jl` in a subprocess at another thread count, and
+  restarts the standalone `test/restart_workload.jl` there from this
+  process's checkpoint, and `mpi_tests.jl`, which runs the standalone
+  `test/mpi_workload.jl` under `mpiexec -n 3` through `test/mpi_jobs.jl`.
+  Before any of them, the suite refuses a test file `test_groups.jl` does
+  not list, and two files defining the same top-level `const` (see
+  [Testing](#testing)).
 - `bin/`: `Project.toml` (CairoMakie, SixelTerm and KernelAbstractions in
   an environment of their own, with a `[sources]` entry for TreeHydro),
   `backend.jl` (`resolvebackend`, `withbackend`, `checkprecision`, after
@@ -3071,38 +3077,123 @@ before planning on an upstream fix.
 
 ## Testing
 
-**There is one suite and it runs whole.** Every physics claim in "Measured
-results" comes from a test that runs on every push — the exceptions are the
-timings, the benchmark and Symmetry tables, the opt-in device runs, and two
-results recorded but not run in the suite (the ramp at `h = 1/1024` in step
-6 and the `D = 2` tube at `N = 32` in step 5), each said where it stands —
-at one thread and at four, on Linux and macOS in
-`.github/workflows/CI.yml`: the convergence sweeps and their rates, the
-interface-order tables and the negative control on the rate, the `D = 3`
-runs, the refinement calibration, the tracked shock tube and its buffer
-and prolongation-order tables. A number recorded in this file is a number
-CI recomputes, and a regression shows up as a changed number rather than
-as a test that merely still passes. A CI entry takes a few times the
-local time, a shared runner being slower and the rest of it
-precompilation. The four-thread run counts more tests than the one-thread
-run because the ownership check asserts one thing per block per thread and
-has nothing to assert at one thread; about 50 s of either is
-`test/type_tests.jl`, mostly compiling the `Float32x2` paths, which no
-other file exercises. The suite's timings, step by step, are in
-[HISTORY.md](HISTORY.md#suite-timings).
+**The suite runs in tiers, each within a budget**, by the rules of
+TreeAMR's `TESTING.md`, which hold for every Tree* repository: `quick`
+(every claim at its cheapest instance; the default), `gate` (everything a
+merge must not break: every claim in every dimension and float type) and
+`full`, which here is the gate tier, since nothing in this suite runs long
+enough to need a tier of its own. The tier variable is
+`TREEHYDRO_TEST_TIER`. The tiers, the core budget (`TREE_TEST_CORES`,
+three unless set), the machine-wide test lock and the layout of the files
+over processes are TreeAMR's shared test code, `test/shared/TreeTests.jl`,
+which `test/runtests.jl` includes from the TreeAMR it tests against (from
+TreeAMR 0.3.4, the bound `test/Project.toml` sets). `test/test_groups.jl`
+lists every file with its weight and whether it spawns. Every physics
+claim in "Measured results" comes from a test that runs in the gate tier,
+and every claim has an instance in the quick tier; the exceptions are the
+timings, the benchmark and Symmetry tables, and two results recorded but
+not run in the suite (the ramp at `h = 1/1024` in step 6 and the `D = 2`
+tube at `N = 32` in step 5), each said where it stands. A number recorded
+in this file is a number the gate recomputes before every merge, and a
+regression shows up as a changed number rather than as a test that merely
+still passes.
 
-**Every test file is `include`d into the same `Main`, so a top-level
-`const` name must be unique across files — and Julia will not tell you.**
-Julia 1.12 and later quietly allow a `const` to be redefined, the second
-file's value replacing the first's; name a file's shared runs with their
-case (`TRACKED_SEDOV_1D`, `TRACKED_KH`). The check at the top of
-`runtests.jl` — which fails on any duplicate, from the source text, before
-anything is included — is the only guard. How a duplicate reached CI
-unseen is in [HISTORY.md](HISTORY.md#testing-and-ci).
+**Every test file runs on its own after `test/helpers/common.jl`**, which
+holds the packages every file uses and what more than one file builds on
+(`evolution_ops`, `reset_ops`, `reset_floors`, `vacuum_setup`, and
+`gate_run`, below), so that any split of the files over processes is a
+correct one. A file states its own `using`s beyond those. The suite fails
+on a `*_tests.jl` that `test_groups.jl` does not list, which would run in
+no tier.
 
-**Code coverage runs on one serial cell and must stay off the threaded
-one.** `julia-actions/julia-runtest` turns coverage on by default; what it
-costs on the threaded entry is a factor of a hundred.
+**The files of one process share its `Main`, so a top-level `const` name
+must be unique across files — and Julia will not tell you.** Julia 1.12
+and later quietly allow a `const` to be redefined, the second file's value
+replacing the first's; name a file's shared runs with their case
+(`TRACKED_SEDOV_1D`, `TRACKED_KH`). The check in `runtests.jl` — which
+fails on any duplicate across the test and helper files, from the source
+text, before any process starts — is the only guard, since which files
+share a process depends on the tier and the budget. How a duplicate
+reached CI unseen is in [HISTORY.md](HISTORY.md#testing-and-ci).
+
+**What the quick tier keeps, and what it leaves to the gate.** The suite
+is bound by compilation: each process pays for the package and the
+drivers once, and each further dimension, float type or flux compiles
+every driver again, while the runs themselves are small. So the quick
+tier keeps every claim and drops instances — `D = 1` (or `D = 2` where
+the claim is two-dimensional), `Float64` and `Float32`, the flux each case
+defaults to — and the gate tier adds the rest. Where a file's runs are
+top-level constants its testsets share, a run that only gate testsets
+read is built through `gate_run(f)`, which is `nothing` in the quick tier:
+`@tier` leaves a testset out but not the run it would have read. What
+moved, each file's quick tier alone on the laptop (2026-12-06, three at a
+time, the machine under other load):
+
+| File | Quick, alone | Left to the gate |
+|---|---|---|
+| `type_tests.jl` | 72 s (128 s full) | `Float32x2`, the second compilation of every driver (four runs) |
+| `kelvinhelmholtz_tests.jl` | 55 s (110 s) | the HLLE runs and the flux comparison; the `Float32` run |
+| `checkpoint_tests.jl` | 54 s (126 s) | the `Float32x2` and the `D = 2` restarts; the restart at another thread count moved to `threading_tests.jl` |
+| `sedov_tests.jl` | 47 s (84 s) | every `D = 3` run: tracked, static, edge and corner |
+| `driver_tests.jl` | 42 s (50 s) | the `D = 2` tube and its controls |
+| `device_tests.jl` | 31 s (61 s) | three of the four testsets (the CPU stands in: plumbing) |
+| `reset_tests.jl` | 24 s (51 s) | every instance but `Float64`, `D = 1` |
+| `interface_tests.jl` | 20 s (56 s) | `D = 2, 3` |
+| `entropywave_tests.jl` | 15 s (28 s) | `D = 2, 3` |
+| `evolution_tests.jl`, `refinement_tests.jl`, `sod_tests.jl` | 17, 22, 21 s | `D = 2, 3` of their dimension loops |
+| `threading_tests.jl` | 53 s (55 s) | the restart at another thread count |
+| `mpi_tests.jl` | 65 s (82 s) | nothing: the whole workload, three ranks |
+
+and the rest whole (`stepping_tests.jl` 22 s, `reflecting_tests.jl` 18,
+`riemann_tests.jl` 10, `eos_tests.jl` and `prerequisite_tests.jl` 6,
+`precision_tests.jl` and `exact_riemann_tests.jl` 3). The full tier's
+files alone summed to about 1000 s; the quick tier's to about 610.
+
+**The files that spawn.** `threading_tests.jl` runs
+`test/thread_workload.jl` in a subprocess at another thread count — up to
+four threads if the run is at one, bounded by the core budget and at least
+two, and one if the run is at more — and `mpi_tests.jl` runs
+`test/mpi_workload.jl` under `mpiexec -n 3` (`test/mpi_jobs.jl`). The
+waiting process does not count against the budget, its subprocesses do;
+so the two run in a process of their own, after the groups on a budget
+below eight cores (`SPAWNING_CORES = 4`) and beside them above it. The
+restart at another thread count, which `checkpoint_tests.jl` used to run,
+is in `threading_tests.jl` now, so that no other file spawns. `--plain`
+and `--subprocesses` run the two halves on their own.
+
+**The runs.** Each is TreeAMR's `TESTING.md`'s, with its budget:
+
+- *Local*, before a pull request: `Pkg.test()`, the quick tier on three
+  cores, then `device_tests.jl` on Metal. Measured 2026-12-06, the laptop
+  under other load: **213 s** of tests — three groups of 88, 92 and 97 s,
+  then the files that spawn, 114 s — and 226 s for `Pkg.test()` whole, then
+  **68 s** on Metal: 294 s against five minutes, which leaves little room;
+  the next test to grow moves an instance to the gate. The gate tier on
+  the same budget took 340 s, and its four device testsets on Metal 140 s.
+  In the quick tier 12 106 tests passed, and 60 testsets and instances
+  were left out, each a broken test named in the run's list; the gate
+  tier passes 12 681. Before the tiers the whole suite took 6 m 10 in one
+  process on the same machine.
+- *Quick*, on GitHub, every push to a pull request or `main`: the quick
+  tier on Linux, bounds checks forced, in two jobs, `--plain` and
+  `--subprocesses`, against ten minutes a job. Before the tiers a pull
+  request's one-thread cell spent 16 to 18 minutes in tests, its
+  four-thread cell 22 to 24.
+- *Gate*, on a cluster, on the head commit before a merge:
+  `jobs/gate.toml`, one CPU node with three runs side by side (the gate
+  tier bounds-checked at one thread on 24 cores, the gate tier on four
+  threads on 32, and `mpi_tests.jl` under the site's own MPI), and
+  `jobs/gate-gpu.toml`, `device_tests.jl` on one GPU in `Float64` and in
+  `Float32` (`TREEHYDRO_TEST_T`), as two processes. `ci/gate.sh` runs
+  TreeAMR's script on this repository and posts the commit status `gate`.
+- *Scheduled*, on GitHub, daily when `main` changed and every Monday: the
+  gate tier on Linux at one thread and at four, bounds-checked, on macOS
+  (the arm64 reduction claim below), and with coverage; and the viewers.
+
+**Code coverage runs on one Linux cell of the schedule, at one thread,
+without forced bounds checks, and must stay off the threaded one.**
+`julia-actions/julia-runtest` turns coverage on by default; what it costs
+on a threaded run is a factor of a hundred.
 
 Julia compiles a coverage hit into an atomic read-modify-write on one
 global 64-bit counter per source line (`visitLine` in `src/codegen.cpp`
@@ -3124,52 +3215,17 @@ Measured locally, on twelve cores with no oversubscription, on the
 
 So coverage alone costs **5.7×** at one thread on kernel-heavy code and
 **100×** at four, and it inverts the sign of threading: without it four
-threads are 2.3× faster than one, with it 7.7× slower.
-
-Coverage is wanted — there is a badge in `README.md` and a
-`CODECOV_TOKEN` in the repository's secrets — so the rule is not "off"
-but **once, where it is read**. What it costs is measured on the whole
-suite rather than on the sweep alone, at one thread, locally and back to
-back: **4 m 01 without coverage and 12 m 38 with it, a factor of 3.14**,
-both green at 11609 tests — the 5.7× sweep figure diluted by the parts of
-the suite that are not kernel-heavy, and far from the hundred the
-threaded entry would pay. Three conditions follow from that number, and
-`CI.yml` spells out all three.
-
-*One cell, and the cheaper one.* Every serial cell executes
-the same lines, so a second instrumented cell pays again to tell Codecov
-what the first already said. Which cell matters: on CI the choice has two
-axes, the Julia version and the runner's architecture, and the two
-together span a factor of 3.4. Instrumented, whole suite, one thread:
-
-| | Julia 1.11 | Julia 1.13 |
-|---|---|---|
-| macOS arm64 | **12 m 12**, 17 m 03 | 23 m 22 |
-| ubuntu x86 | 18 m 08, 19 m 52 | 42 m 02 |
-
-macOS is 1.5–1.8× faster than Linux at either version and 1.11 is
-1.9–2.3× faster than 1.13 on either architecture, so each effect is
-reproduced across the other axis rather than resting on one draw — which
-matters, given the ±70% scatter recorded below. With every cell at 1.13,
-the coverage is on the `macOS-latest` cell — at 1.13 the faster runner
-instrumented, 23 m 22 against 42 m 02 on Linux; how it got there from the
-floor cells of older versions is in [HISTORY.md](HISTORY.md#testing-and-ci).
-The `matrix` puts `coverage: true` on that entry and the step reads
-`matrix.coverage == true`. No file here contains a `VERSION` check or an
-`@static`, so the lines reported are the same lines whichever cell carries
-it, and Codecov cannot tell which one did.
-
-*Only where it is read.* The badge reflects `main`, so instrumenting a
-branch or a pull request buys nothing and spends the 3.14× on the cell
-that decides how long anyone waits for a green tick. The condition is
-`matrix.coverage == true && (github.ref == 'refs/heads/main' ||
-github.event_name == 'workflow_dispatch')`, with `julia-processcoverage`
-and the Codecov upload under the same condition; the dispatch arm is there
-so the upload path can be exercised deliberately before it is relied on,
-because a reporting step that runs nowhere reports nothing — the same
-failure mode as an SSPRK stage limiter installed in a field nobody reads.
-
-*Never the threaded cell*, which is the whole of the measurement above.
+threads are 2.3× faster than one, with it 7.7× slower. On the whole
+suite, at one thread, it cost **4 m 01 against 12 m 38, a factor of
+3.14**. Coverage is wanted — there is a badge in `README.md` and a
+`CODECOV_TOKEN` in the repository's secrets — so the rule is **once, where
+it is read**: one cell, on the schedule, which is what the badge on
+`main` reflects. That cell does not force bounds checks, because
+`--code-coverage` together with `--check-bounds=yes` miscompiles on
+GitHub's AVX-512 runners under Julia 1.13 (TreeGeneralizedHarmonic's
+`CI.yml` has the probes); every other cell and the gate check bounds. How
+the coverage came to the macOS cell and left it is in
+[HISTORY.md](HISTORY.md#testing-and-ci).
 
 GitHub's runners vary by more than most of the effects being measured. The
 same instrumented cell, unchanged configuration, came back at **18 m 08**,
@@ -3180,27 +3236,13 @@ and should be read as the same measurement twice. So treat every CI timing
 as ±70%: only orderings wider than that carry a decision, and a claim about
 which cell is slowest needs more than one run behind it.
 
-`timeout-minutes` is there so that a runtime regression fails loudly
-rather than billing an hour. It is per cell,
-`${{ matrix.coverage == true && 45 || 30 }}`, because the instrumented
-cell at 1.13 is the slow one: 23 m 22 measured for it on macOS, while a
-**healthy** Linux run at the current release measured 42 m 45
-instrumented, so moving coverage there needs a larger number. The one-thread
-entry is the one to watch, the Kelvin–Helmholtz file being the most
-parallel work any one file holds and therefore the one that gains least
-from a serial runner.
-
-The matrix is spelled out one cell at a time instead of as a
-`version × os` product: three cells, all at 1.13 — Linux, macOS (which
-carries the arm64 reduction claim below, and the coverage) and Linux at
-four threads. Nothing in CI catches a `TRACKED_1D`-style collision at run
-time; the source-text check at the top of `runtests.jl` is what does.
-Pushes whose every path matches `**.md` are skipped entirely — a Markdown
-change cannot move a measured number — while pull requests carry no such
-filter, so a PR always ends with a check on it. Nothing about the suite's
-contents has to change; a `D ≥ 2` sweep is seconds of arithmetic and
-belongs wherever the claim it makes belongs. `CI.yml`'s comments state the
-arrangement, not how it was arrived at; the history is in
+`timeout-minutes` is one and a half times each run's budget, 15 for a
+quick job and 90 for a scheduled one (`TESTING.md`, "Budgets"): a job that
+needs more is over budget, and is brought back by moving tests to the
+gate tier, not by raising the number. Pushes and pull requests whose every
+path matches `**.md` or `docs/**` run nothing — a Markdown change cannot
+move a measured number. `CI.yml`'s comments state the arrangement, not how
+it was arrived at; the history is in
 [HISTORY.md](HISTORY.md#testing-and-ci).
 
 **CI builds precompiled code for one fixed CPU per OS**:
@@ -4921,7 +4963,9 @@ nothing needs a hardware float at all.
 ### Checkpoint and restart, measured
 
 The claims are all equalities, and `test/checkpoint_tests.jl` makes every
-one of them on every push:
+one of them in the gate tier (the `Float32x2` and `D = 2` restarts are not in
+the quick tier, and the restart at another thread count is in
+`test/threading_tests.jl`):
 
 - **A chain of restarts is the uninterrupted run, bit for bit.** The
   tracked tube of step 7, shortened to ten chunks and run as ten one-chunk
@@ -4992,7 +5036,7 @@ from the unfiltered file.
 
 ### Reflecting walls, measured
 
-`test/reflecting_tests.jl` makes each claim on every push, on the
+`test/reflecting_tests.jl` makes each claim in the quick tier, on the
 shear layer under the mirrored seed to `t = 1/5` (`N = 8`, four roots, the
 calibrated thresholds, `chunk = 1/200`, HLLC, minmod):
 

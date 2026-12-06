@@ -66,25 +66,23 @@ above says every driver.
 
 ## Testing
 
-There is one suite and it runs whole, on every push: the unit tests
-and every physics claim the measured results in `CODE.md` rest on — the
-convergence sweeps, the interface-order tables, the refinement
-calibration, the tracked shock tube, the blast and its similarity law, the
-shear layer and its growth rate.
+The tests cover the unit tests and every physics claim the measured
+results in `CODE.md` rest on — the convergence sweeps, the interface-order
+tables, the refinement calibration, the tracked shock tube, the blast and
+its similarity law, the shear layer and its growth rate — in the tiers of
+TreeAMR's `TESTING.md`. A bare `Pkg.test()` runs the quick tier, every
+claim at its cheapest instance, on three cores, in about four minutes:
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.test()'
 ```
 
-The same numbers are expected at any thread count, to the last bit, and CI
-runs the suite at one and at four; the suite's last file reruns three
-short cases in a subprocess at the other count and compares their digests
-character for character. `Pkg.test` does not inherit `-t`, so the count has to
-be passed explicitly:
-
-```bash
-julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--threads=4"])'
-```
+`TREEHYDRO_TEST_TIER=gate` runs every claim in every dimension and float
+type, which a cluster job runs before every merge and GitHub on a
+schedule. The same numbers are expected at any thread count, to the last
+bit; the thread test reruns three short cases in a subprocess at another
+count and compares their digests character for character. "Testing" in
+`CODE.md` says what is in which tier.
 
 ## Checkpoint and restart
 
@@ -179,8 +177,8 @@ julia --project=bin bin/visualize2d.jl --case=kh --movie
 ```
 
 Both take `--type=f32` and `--backend=cuda|metal`; no device package is a
-dependency of this one. CI renders every figure on every push and uploads
-them, because `bin/` sits outside `src/` and `test/` and nothing else would
+dependency of this one. CI renders every figure on its daily schedule and
+uploads them, because `bin/` sits outside `src/` and `test/` and nothing else would
 notice it breaking.
 
 ## Design and history

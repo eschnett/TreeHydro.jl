@@ -1243,6 +1243,64 @@ the first's, so every run at 1.13 passed; only 1.11, the floor then, threw
 then; with the floor at 1.13 since 2026-10-16, no CI cell checks this any
 more.
 
+**The tiers (2026-12-06).** At Erik's request the suite moved to the
+tiers and runs of TreeAMR's `TESTING.md`, taking its layout, tiers and
+lock from TreeAMR's shared test code (in TreeAMR from 0.3.4), as TreeAMR,
+TreeWave, TreeIOHDF5, TreeMultiPatch and TreeWaveGR had before it.
+Before, one process included every file in dependency order, the MPI
+test's job starting beside it where the machine had 8 threads and 24 GB
+(`TREEHYDRO_TEST_MPI_CONCURRENT`): 6 m 10 at one thread on the laptop,
+and on GitHub 16 to 18 minutes of tests in a pull request's one-thread
+cell and 22 to 24 in its four-thread cell (eschnett/TreeHydro.jl#16 and
+#17), against the quick run's budget of ten. What changed:
+
+- **Every file runs on its own.** `stepping_tests.jl` used
+  `evolution_tests.jl`'s `evolution_ops` and `reset_tests.jl`'s
+  `vacuum_setup` (with its `reset_ops` and `reset_floors`), and
+  KernelAbstractions' `@kernel` that other files imported; the four went to
+  `test/helpers/common.jl`, and the file states its own `using`. Alone,
+  in the full tier, the files summed to about 1000 s on the laptop, the
+  largest `type_tests.jl` (128 s), `checkpoint_tests.jl` (126 s) and
+  `kelvinhelmholtz_tests.jl` (110 s), most of it compilation.
+- **The quick tier keeps instances, not claims** ("Testing" in
+  `CODE.md` has the table): `D = 3` and most of `D = 2`, `Float32x2`, the
+  HLLE runs of the shear layer, the `Float32` shear layer, three of the
+  four device testsets. The quick tier's files alone sum to about 610 s,
+  and the local run took 213 s of tests on three cores.
+- **The restart at another thread count moved** from
+  `checkpoint_tests.jl` to `threading_tests.jl`, into the gate tier, so
+  that only the thread test and the MPI test start subprocesses; both
+  size them by the core budget, not by the machine, and the MPI job no
+  longer starts at the start of the suite, since it runs in a process of
+  its own.
+- **CI** runs the quick tier on a pull request and on `main`, in two
+  jobs, the plain files and the two that spawn, bounds-checked; and the
+  gate tier on a daily schedule (when `main` changed, and every Monday, at
+  the slot the weekly run had) on Linux at one and four threads, macOS,
+  and a coverage cell on Linux without forced bounds checks, which moved
+  there from the macOS cell for TreeGeneralizedHarmonic's finding that
+  coverage and forced bounds checks together miscompile on GitHub's
+  AVX-512 runners, as in the other repositories. The viewer job moved to
+  the schedule.
+- **The gate**, `jobs/gate.toml` and `jobs/gate-gpu.toml`, submitted and
+  collected by `ci/gate.sh`, which runs TreeAMR's script on this
+  repository. `device_tests.jl` learned `TREEHYDRO_TEST_T`, so that the
+  gate runs `Float64` and `Float32` on CUDA as two processes.
+
+**Which cell carried the coverage, measured** (moved from `CODE.md` when
+the coverage left the macOS cell). Instrumented, whole suite, one thread:
+
+| | Julia 1.11 | Julia 1.13 |
+|---|---|---|
+| macOS arm64 | **12 m 12**, 17 m 03 | 23 m 22 |
+| ubuntu x86 | 18 m 08, 19 m 52 | 42 m 02 |
+
+macOS was 1.5–1.8× faster than Linux at either version and 1.11 1.9–2.3×
+faster than 1.13 on either architecture, which put the coverage on the
+`macOS-latest` cell, with `timeout-minutes` of 45 for that cell and 30 for
+the others, until the schedule took the coverage to a Linux cell whose
+runs are bounded by an hour each.
+
 ### Suite timings
 
 Each figure is wall clock on the development machine, which is shared:

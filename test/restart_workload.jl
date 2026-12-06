@@ -8,7 +8,7 @@
 # — it restarts the run below from the checkpoint `FILE` and prints a digest
 # of everything the restarted run returns: the state vector, the mesh, the
 # floor counts, the injection, the drift and the four histories. The parent,
-# `checkpoint_tests.jl`, prints the same digest of its own *uninterrupted*
+# `threading_tests.jl`, prints the same digest of its own *uninterrupted*
 # run at its own thread count, and the two must agree character for
 # character. So the claim is not only that a checkpoint loads on any thread
 # count — TreeAMR's claim — but that the run *continued* there is the run

@@ -197,7 +197,10 @@ const NOFIX_SEDOV_2D = tracked_sedov(Val(2), SEDOV2D; fixup=false)
 const ORDER1_SEDOV_2D = tracked_sedov(Val(2), SEDOV2D; p=1)
 const STEP_SEDOV_2D = tracked_sedov(Val(2), SEDOV2D; reset=:step)
 
-const TRACKED_SEDOV_3D = tracked_sedov(Val(3), SEDOV3D; from=2)
+# The three-dimensional runs are the gate tier's ("Testing" in `CODE.md`):
+# the quick tier keeps every claim in `D = 1` or `2`, and a run it does not
+# use it does not pay for.
+const TRACKED_SEDOV_3D = gate_run(() -> tracked_sedov(Val(3), SEDOV3D; from=2))
 
 # The static two-level runs. Every control takes the *same* step count as the
 # run it is a control for, or the difference between them would not be the
@@ -225,22 +228,24 @@ const STATIC_2D_FINE_NOFIX = sedov_static(Val(2); N=STATIC2D.N, ops=sedov_ops(),
                                           r₀=STATIC2D.r₀, t_end=STATIC2D.t_end,
                                           fixup=false, nsteps=CENTER_2D.nsteps)
 
-const CENTER_3D = static_sedov(Val(3), STATIC3D; refined=:center)
-const CENTER_3D_STEP = static_sedov(Val(3), STATIC3D; refined=:center,
-                                    reset=:step, nsteps=CENTER_3D.nsteps)
-const CENTER_3D_NOFIX = static_sedov(Val(3), STATIC3D; refined=:center,
-                                     fixup=false, nsteps=CENTER_3D.nsteps)
-const STATIC_3D_COARSE = static_sedov(Val(3), STATIC3D; nsteps=CENTER_3D.nsteps)
+const CENTER_3D = gate_run(() -> static_sedov(Val(3), STATIC3D; refined=:center))
+const CENTER_3D_STEP = gate_run(() -> static_sedov(Val(3), STATIC3D; refined=:center,
+                                                   reset=:step, nsteps=CENTER_3D.nsteps))
+const CENTER_3D_NOFIX = gate_run(() -> static_sedov(Val(3), STATIC3D; refined=:center,
+                                                    fixup=false, nsteps=CENTER_3D.nsteps))
+const STATIC_3D_COARSE = gate_run(() -> static_sedov(Val(3), STATIC3D;
+                                                     nsteps=CENTER_3D.nsteps))
 
 # The boundary meshes, run for a few tens of steps — long enough that the
 # interior near the blast has moved and short enough that the corner has not
 # heard of it, which is what makes the claim about the exchange.
 const CORNER_2D = sedov_static(Val(2); N=8, ops=sedov_ops(), roots=4,
                                r₀=1 // 16, t_end=1 // 100, refined=:corner)
-const EDGE_3D = sedov_static(Val(3); N=4, ops=sedov_ops(), roots=4, r₀=1 // 8,
-                             t_end=1 // 100, refined=:edge)
-const CORNER_3D = sedov_static(Val(3); N=4, ops=sedov_ops(), roots=4,
-                               r₀=1 // 8, t_end=1 // 100, refined=:corner)
+const EDGE_3D = gate_run(() -> sedov_static(Val(3); N=4, ops=sedov_ops(), roots=4,
+                                            r₀=1 // 8, t_end=1 // 100, refined=:edge))
+const CORNER_3D = gate_run(() -> sedov_static(Val(3); N=4, ops=sedov_ops(), roots=4,
+                                              r₀=1 // 8, t_end=1 // 100,
+                                              refined=:corner))
 
 @testset "The similarity law reproduces Taylor's constant and its own exponent" begin
     # The failure mode is a silent one: a wrong `ξ₀` puts a constant factor
@@ -325,7 +330,9 @@ const CORNER_3D = sedov_static(Val(3); N=4, ops=sedov_ops(), roots=4,
           "worst momentum-equation residual $worst"
 end
 
-@testset "The deposition is resolved and the energy the law takes is the measured one" begin
+@tier_each (D == 3 ? :gate : :quick) @testset "The deposition is resolved and the energy the law takes is the measured one: D=$D" for
+        (D, run, expected) in ((1, TRACKED_SEDOV_1D, 1.0), (2, TRACKED_SEDOV_2D, 1.03451),
+                               (3, TRACKED_SEDOV_3D, 1.04445))
     # Two failure modes. A top hat the initial-data cycle does not put at the
     # cap is a delta function the scheme cannot represent, and the run would
     # merely look diffusive; and an `E₀` read off the nominal value rather
@@ -337,39 +344,36 @@ end
     # sits at the cap; measured E₀ / nominal is 1.00000 in D = 1 (the planar
     # top hat is a whole number of cells), 1.03451 in D = 2 and 1.04445 in
     # D = 3.
-    for (D, run, expected) in ((1, TRACKED_SEDOV_1D, 1.0), (2, TRACKED_SEDOV_2D, 1.03451),
-                               (3, TRACKED_SEDOV_3D, 1.04445))
-        r, w = run.r, run.w
-        @test r.converged
-        @test 1 ≤ r.passes ≤ 8
-        cfg = D == 1 ? SEDOV1D : D == 2 ? SEDOV2D : SEDOV3D
-        @test maxlevel(r.forest) == cfg.cap
-        # The blocks holding the deposition are at the cap: every leaf whose
-        # extent overlaps the top hat.
-        holding = [k for k in r.forest.leaves
-                   if all(d -> block_extent(r.forest, k)[d][1] < w.r₀ &&
-                                   block_extent(r.forest, k)[d][2] > -w.r₀, 1:D)]
-        @test !isempty(holding)
-        @test all(k -> level(k) == maxlevel(r.forest), holding)
+    r, w = run.r, run.w
+    @test r.converged
+    @test 1 ≤ r.passes ≤ 8
+    cfg = D == 1 ? SEDOV1D : D == 2 ? SEDOV2D : SEDOV3D
+    @test maxlevel(r.forest) == cfg.cap
+    # The blocks holding the deposition are at the cap: every leaf whose
+    # extent overlaps the top hat.
+    holding = [k for k in r.forest.leaves
+               if all(d -> block_extent(r.forest, k)[d][1] < w.r₀ &&
+                               block_extent(r.forest, k)[d][2] > -w.r₀, 1:D)]
+    @test !isempty(holding)
+    @test all(k -> level(k) == maxlevel(r.forest), holding)
 
-        # The measured energy is the one the law is read with, and it is not
-        # the nominal one — in `D = 2, 3` because the cells whose centres fall
-        # inside `r₀` do not tile `V_D(r₀)`, and in `D = 1`, where they tile it
-        # exactly, because the ambient subtracted over the whole box includes
-        # the top hat's own share, `p_amb V_1(r₀)/(γ−1) = 3.125e-6`.
-        @test run.E₀ ≈ expected rtol = 1e-4
-        @test run.E₀ != w.E₀
-        @test 0.95 ≤ run.E₀ / w.E₀ ≤ 1.1
-        @info "Sedov deposition, D = $D: cycle converged in $(r.passes) " *
-              "passes onto $(r.nblocks_history[1]) blocks at levels " *
-              "$(r.levels); measured E₀ = $(run.E₀), a ratio of " *
-              "$(run.E₀ / w.E₀) to the nominal; p_hot = $(w.p_hot), " *
-              "c_s = $(soundspeed(w.eos, w.ρ₀, w.p_hot)), the top hat " *
-              "$(round(Int, 2 * w.r₀ / r.h)) cells across at the cap"
-    end
+    # The measured energy is the one the law is read with, and it is not
+    # the nominal one — in `D = 2, 3` because the cells whose centres fall
+    # inside `r₀` do not tile `V_D(r₀)`, and in `D = 1`, where they tile it
+    # exactly, because the ambient subtracted over the whole box includes
+    # the top hat's own share, `p_amb V_1(r₀)/(γ−1) = 3.125e-6`.
+    @test run.E₀ ≈ expected rtol = 1e-4
+    @test run.E₀ != w.E₀
+    @test 0.95 ≤ run.E₀ / w.E₀ ≤ 1.1
+    @info "Sedov deposition, D = $D: cycle converged in $(r.passes) " *
+          "passes onto $(r.nblocks_history[1]) blocks at levels " *
+          "$(r.levels); measured E₀ = $(run.E₀), a ratio of " *
+          "$(run.E₀ / w.E₀) to the nominal; p_hot = $(w.p_hot), " *
+          "c_s = $(soundspeed(w.eos, w.ρ₀, w.p_hot)), the top hat " *
+          "$(round(Int, 2 * w.r₀ / r.h)) cells across at the cap"
 end
 
-@testset "The tracked blast follows the similarity law: D=$D" for (D, run, tol) in
+@tier_each (D == 3 ? :gate : :quick) @testset "The tracked blast follows the similarity law: D=$D" for (D, run, tol) in
                                                                   ((1, TRACKED_SEDOV_1D, 0.08),
                                                                    (2, TRACKED_SEDOV_2D, 0.05),
                                                                    (3, TRACKED_SEDOV_3D, 0.08))
@@ -420,7 +424,8 @@ end
           "$(r.cells) cells at levels $(r.levels), tracking $(r.tracking)"
 end
 
-@testset "The blast's first chunk outgrows the speed it was sized from" begin
+@tier_each (D == 3 ? :gate : :quick) @testset "The blast's first chunk outgrows the speed it was sized from: D=$D" for
+        (D, run) in ((1, TRACKED_SEDOV_1D), (2, TRACKED_SEDOV_2D), (3, TRACKED_SEDOV_3D))
     # `CODE.md` said the hot spot's sound speed at t = 0 is the maximum and
     # `λ_max` only decreases. That is right about the blast and wrong about
     # the first chunk, for exactly the reason it was wrong on Sod: the jump at
@@ -433,19 +438,17 @@ end
     #                                       D = 3  1.10396
     # and the largest growth over the whole run, against the headroom of 2:
     #   D = 1  1.32100   D = 2  1.44736   D = 3  1.28618
-    for (D, run) in ((1, TRACKED_SEDOV_1D), (2, TRACKED_SEDOV_2D), (3, TRACKED_SEDOV_3D))
-        r = run.r
-        growth = r.λ_end_history ./ r.λ_history
-        @test growth[1] > 1                    # it grows, and CODE.md said not
-        @test maximum(growth) ≤ 2              # the headroom covers it
-        # λ falls after the first chunks, which is the half of the sentence
-        # that was right.
-        @test r.λ_end_history[end] < r.λ_end_history[1]
-        @info "Sedov λ growth, D = $D: first chunk $(r.λ_history[1]) → " *
-              "$(r.λ_end_history[1]), a factor of $(growth[1]); worst over " *
-              "the run $(maximum(growth)) against speed_headroom = 2; λ " *
-              "ending at $(r.λ_end_history[end])"
-    end
+    r = run.r
+    growth = r.λ_end_history ./ r.λ_history
+    @test growth[1] > 1                    # it grows, and CODE.md said not
+    @test maximum(growth) ≤ 2              # the headroom covers it
+    # λ falls after the first chunks, which is the half of the sentence
+    # that was right.
+    @test r.λ_end_history[end] < r.λ_end_history[1]
+    @info "Sedov λ growth, D = $D: first chunk $(r.λ_history[1]) → " *
+          "$(r.λ_end_history[1]), a factor of $(growth[1]); worst over " *
+          "the run $(maximum(growth)) against speed_headroom = 2; λ " *
+          "ending at $(r.λ_end_history[end])"
 end
 
 @testset "The tracked blast matches the uniformly fine reference at fewer cells: D=2" begin
@@ -614,7 +617,8 @@ end
           "reset = :none $(CENTER_2D_NONE.drift)"
 end
 
-@testset "The reset's injection is the energy drift under either cadence" begin
+@tier_each (D == 3 ? :gate : :quick) @testset "The reset's injection is the energy drift under either cadence: D=$D" for
+        (D, stage, step) in ((2, CENTER_2D, CENTER_2D_STEP), (3, CENTER_3D, CENTER_3D_STEP))
     # Where the floors fire, the drift is *claimed net of* the measured
     # injection, and the claim is an **equality** under both cadences
     # (amended with the move to IMEXRungeKutta). Its `SSPRK33` is in
@@ -633,36 +637,33 @@ end
     # Measured (2D :center, 433 steps), and in 3D (133 steps): see the
     # `@info` below and "Floors and the atmosphere" in `CODE.md`.
     T = Float64
-    for (D, stage, step) in ((2, CENTER_2D, CENTER_2D_STEP),
-                             (3, CENTER_3D, CENTER_3D_STEP))
-        E = D + 2
-        @test step.reset_hits > 0               # the floors fire here
-        @test stage.reset_hits > step.reset_hits
-        for r in (stage, step)
-            bound = 8 * eps(T) * r.scales[E] * r.nsteps
-            @test abs(r.drift[E] - r.injection[E]) ≤ bound
-        end
-        # The injection is energy only, because it is the *pressure* floor
-        # that fires and not the atmosphere rule: the pressure floor keeps ρ
-        # and v and changes E alone. The mass injection is therefore **exactly
-        # zero** — `apply_floors` returns ρ unchanged and `prim2con` writes it
-        # back bit for bit — and the momentum injection is roundoff rather
-        # than zero, because the same round trip recomputes `S` as `ρ (S/ρ)`,
-        # which is not the bits it started from. Measured in `D = 3`:
-        # `-1.65e-24` against a roundoff bound of `2.2e-14`.
-        @test stage.injection[1] == 0
-        @test all(v -> abs(stage.injection[v]) ≤
-                       8 * eps(T) * stage.scales[v] * stage.nsteps, 2:(D + 1))
-        @info "Sedov :center, D = $D: reset = :stage floored " *
-              "$(stage.reset_hits) owned cells and reports an injection of " *
-              "$(stage.injection[E]) against a drift of $(stage.drift[E]), a " *
-              "difference of $(abs(stage.drift[E] - stage.injection[E])); " *
-              "reset = :step floored $(step.reset_hits) and " *
-              "reports $(step.injection[E]) against $(step.drift[E]), a " *
-              "difference of $(abs(step.drift[E] - step.injection[E])); " *
-              "roundoff bounds $(8 * eps(T) * stage.scales[E] * stage.nsteps) " *
-              "and $(8 * eps(T) * step.scales[E] * step.nsteps)"
+    E = D + 2
+    @test step.reset_hits > 0               # the floors fire here
+    @test stage.reset_hits > step.reset_hits
+    for r in (stage, step)
+        bound = 8 * eps(T) * r.scales[E] * r.nsteps
+        @test abs(r.drift[E] - r.injection[E]) ≤ bound
     end
+    # The injection is energy only, because it is the *pressure* floor
+    # that fires and not the atmosphere rule: the pressure floor keeps ρ
+    # and v and changes E alone. The mass injection is therefore **exactly
+    # zero** — `apply_floors` returns ρ unchanged and `prim2con` writes it
+    # back bit for bit — and the momentum injection is roundoff rather
+    # than zero, because the same round trip recomputes `S` as `ρ (S/ρ)`,
+    # which is not the bits it started from. Measured in `D = 3`:
+    # `-1.65e-24` against a roundoff bound of `2.2e-14`.
+    @test stage.injection[1] == 0
+    @test all(v -> abs(stage.injection[v]) ≤
+                   8 * eps(T) * stage.scales[v] * stage.nsteps, 2:(D + 1))
+    @info "Sedov :center, D = $D: reset = :stage floored " *
+          "$(stage.reset_hits) owned cells and reports an injection of " *
+          "$(stage.injection[E]) against a drift of $(stage.drift[E]), a " *
+          "difference of $(abs(stage.drift[E] - stage.injection[E])); " *
+          "reset = :step floored $(step.reset_hits) and " *
+          "reports $(step.injection[E]) against $(step.drift[E]), a " *
+          "difference of $(abs(step.drift[E] - step.injection[E])); " *
+          "roundoff bounds $(8 * eps(T) * stage.scales[E] * stage.nsteps) " *
+          "and $(8 * eps(T) * step.scales[E] * step.nsteps)"
 end
 
 @testset "p = 1 keeps the floors quiet where p = 3 does not, and that is the answer Sod could not give" begin
@@ -716,7 +717,7 @@ end
           "the fixup and $(l1(STATIC_2D_COARSE)) on the uniform coarse mesh"
 end
 
-@testset "The 3D coarse-fine face carries a real shock, and the fixup is what conserves" begin
+@tier :gate @testset "The 3D coarse-fine face carries a real shock, and the fixup is what conserves" begin
     # The 3D face is where the fixup averages `2 × 2` fine faces, and this is
     # the first time a *shock* crosses one: `interface_tests.jl` makes the same
     # claim in 3D on the smooth entropy wave, and step 5's Sod runs reach only
@@ -752,7 +753,7 @@ end
           "$(c.reset_hits)/$(c.ghost_hits)"
 end
 
-@testset "The floors fire where the design says they would, and not where it said they would" begin
+@tier :gate @testset "The floors fire where the design says they would, and not where it said they would" begin
     # `CODE.md` expected Sedov to be "the first case in which a floor actually
     # fires", and put the firing in the **evacuated interior**, where the
     # similarity solution's density falls six orders of magnitude. Measured,
@@ -811,10 +812,9 @@ end
           "zero and every momentum injection is roundoff"
 end
 
-@testset "A refined region may touch a corner and an edge of the Dirichlet box: $tag" for (tag, res) in
-                                                                                          (("D=2 corner", CORNER_2D),
-                                                                                           ("D=3 edge", EDGE_3D),
-                                                                                           ("D=3 corner", CORNER_3D))
+@tier_each (tag == "D=2 corner" ? :quick : :gate) @testset "A refined region may touch a corner and an edge of the Dirichlet box: $tag" for
+        (tag, res) in (("D=2 corner", CORNER_2D), ("D=3 edge", EDGE_3D),
+                       ("D=3 corner", CORNER_3D))
     # The M2 ordering case in full, which "Boundaries" in `CODE.md` has been
     # waiting for since step 4 and which no configuration in this package could
     # produce before: a prolongation reaching **tangentially** into ghosts the

@@ -56,7 +56,7 @@ function test_conservation(rs, ::Type{T}) where {T}
     return nothing
 end
 
-@testset "The scheme is second order on the entropy wave: D=$D" for D in (1, 2)
+@tier_each (D == 1 ? :quick : :gate) @testset "The scheme is second order on the entropy wave: D=$D" for D in (1, 2)
     # The claim the whole package is built to make, and the one that fails
     # for almost any mistake in the scheme: a reconstruction that is
     # effectively first order, a flux evaluated half a cell off, a
@@ -86,7 +86,7 @@ end
           "ulp of the scale per step"
 end
 
-@testset "A limiter clips the extrema and keeps the L1 order: D=$D" for D in (1, 2)
+@tier_each (D == 1 ? :quick : :gate) @testset "A limiter clips the extrema and keeps the L1 order: D=$D" for D in (1, 2)
     # What `:mc` costs on smooth data, measured rather than assumed, since
     # it is the limiter the shock cases will run with. A TVD limiter is
     # first order at a smooth extremum by construction — the slope it
@@ -115,7 +115,7 @@ end
     test_conservation(rs, T)
 end
 
-@testset "Conservation does not depend on the fixup on a uniform mesh: D=$D" for
+@tier_each (D == 1 ? :quick : :gate) @testset "Conservation does not depend on the fixup on a uniform mesh: D=$D" for
         D in (1, 2)
     # The control that gives `interface_tests.jl`'s coarse-fine claim its
     # meaning.
@@ -138,7 +138,7 @@ end
     @test with[1].drift == without[1].drift
 end
 
-@testset "The entropy wave runs in three dimensions" begin
+@tier :gate @testset "The entropy wave runs in three dimensions" begin
     # A smoke test and nothing more: 3D is the dimension where an `ntuple`
     # with a hard-wired 2 or a transverse index that forgot a direction
     # finally shows, and it is too expensive to converge here. One short

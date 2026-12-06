@@ -133,12 +133,14 @@ const COARSE_NOFIX_1D = uniform_sod(Val(1), SOD1D; fixup=false)
 const BUFFER_1D = [(b, tracked_sod(Val(1), SOD1D; buffer=b)) for b in (2, 1, 0)]
 const ORDER_1D = [(p, tracked_sod(Val(1), SOD1D; p=p)) for p in (1, 5)]
 
-const TRACKED_2D = tracked_sod(Val(2), SOD2D)
-const FINE_2D = uniform_sod(Val(2), SOD2D; scale=2^SOD2D.cap)
-const COARSE_2D = uniform_sod(Val(2), SOD2D)
-const NOFIX_2D = tracked_sod(Val(2), SOD2D; fixup=false)
+# The two-dimensional tube is the gate tier's ("Testing" in `CODE.md`):
+# every claim it makes, the quick tier makes on the one-dimensional one.
+const TRACKED_2D = gate_run(() -> tracked_sod(Val(2), SOD2D))
+const FINE_2D = gate_run(() -> uniform_sod(Val(2), SOD2D; scale=2^SOD2D.cap))
+const COARSE_2D = gate_run(() -> uniform_sod(Val(2), SOD2D))
+const NOFIX_2D = gate_run(() -> tracked_sod(Val(2), SOD2D; fixup=false))
 
-@testset "The initial-data cycle converges on Sod and holds the diaphragm at the cap: D=$D" for (D, cfg) in
+@tier_each (D == 1 ? :quick : :gate) @testset "The initial-data cycle converges on Sod and holds the diaphragm at the cap: D=$D" for (D, cfg) in
                                                                                                 ((1, SOD1D),
                                                                                                  (2, SOD2D))
     # Three failure modes in one place. A cycle that never converges leaves
@@ -229,7 +231,7 @@ end
           "$(TRACKED_1D.nchunks) chunks and $(TRACKED_1D.nregrids) mesh changes"
 end
 
-@testset "The tracked tube matches the uniformly fine reference at fewer cells: D=2" begin
+@tier :gate @testset "The tracked tube matches the uniformly fine reference at fewer cells: D=2" begin
     # The planar tube, one level deep and to t = 3/20, which is where the
     # three waves still occupy less than half the box: at t = 1/5 they
     # occupy 59% of it and an adaptive mesh saves 9% of the cells instead of
@@ -319,7 +321,7 @@ function test_tracked_conservation(r, control, uniform, expected, D)
     return nothing
 end
 
-@testset "Conservation survives the regrids, and fails without the fixup: D=$D" for (D, cfg, r, control, uniform) in
+@tier_each (D == 1 ? :quick : :gate) @testset "Conservation survives the regrids, and fails without the fixup: D=$D" for (D, cfg, r, control, uniform) in
                                                                                     ((1, SOD1D,
                                                                                       TRACKED_1D,
                                                                                       NOFIX_1D,

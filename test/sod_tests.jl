@@ -354,7 +354,7 @@ end
     end
 end
 
-@testset "The shock tube runs in three dimensions" begin
+@tier :gate @testset "The shock tube runs in three dimensions" begin
     # A smoke test and nothing more, as the entropy wave's 3D run is: the
     # planar tube in 3D exercises nothing the 2D one does not except the
     # dimension where a hard-wired 2 or a transverse index that forgot a
