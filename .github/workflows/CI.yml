@@ -1,84 +1,170 @@
 name: CI
 
-# Two tiers, the same in every Tree* repository. A pull request runs the
-# Linux cells only, uninstrumented: the full suite has already run on the
-# author's machine (macOS, arm64), so what CI adds there is x86-64 Linux,
-# a clean environment and bounds checks. A push to `main`, the weekly
-# schedule and a manual dispatch run the whole matrix, macOS and coverage
-# included. Tags are not tested: a release tags a commit that has passed
-# on `main`.
+# The two GitHub runs of TreeAMR's TESTING.md, which holds the rules for
+# every Tree* repository. A pull request and a push to `main` run the
+# quick tier on Linux, bounds checks forced, in two jobs of at most ten
+# minutes: what GitHub adds to the laptop's run and the cluster's gate is
+# a clean environment resolved from the registry, and x86-64 Linux under
+# `--check-bounds=yes`. The schedule runs the gate tier: daily when `main`
+# changed in the last day, and every Monday regardless, for what changes
+# without a push here (the registry, and the dependencies taken from
+# `main` through `[sources]`). macOS, coverage and the viewers are the
+# schedule's. Markdown and `docs/` changes run nothing: no test reads
+# them. Tags are not tested: a release tags a commit that has already
+# passed on `main`. "Testing" in `CODE.md` says what is in which tier.
 on:
-  # A Markdown-only change cannot move a measured number.
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**"]
   pull_request:
     paths-ignore: ["**.md", "docs/**"]
-  # Weekly, for what changes without a push here: the registry, and the
-  # dependencies taken from `main` through `[sources]`. The Tree*
-  # repositories are staggered by 20 minutes so that their macOS cells do
-  # not queue behind each other (five run at once per account).
+  # The Tree* repositories are staggered by 20 minutes so that their macOS
+  # cells do not queue behind each other (five run at once per account).
   schedule:
-    - cron: "20 6 * * 1"
+    - cron: "20 6 * * *"
   workflow_dispatch:
+    inputs:
+      run:
+        description: "Which run: quick (a pull request's), or scheduled (the gate tier)"
+        type: choice
+        options: [quick, scheduled]
+        default: quick
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.threads }} thread(s)
-    runs-on: ${{ matrix.os }}
-    # A guard against a runtime regression, not a budget. Per cell, because
-    # the instrumented cell is the slow one: 23 m 22 measured on macOS at
-    # 1.13, where every uninstrumented cell runs in ten to thirteen minutes.
-    # The condition is COVERAGE's below, spelled out, since `env` is not
-    # available here.
-    timeout-minutes: ${{ (matrix.os == 'macOS-latest' && matrix.threads == 1 && github.event_name != 'pull_request') && 45 || 30 }}
+  # The quick tier, in the two halves `test/runtests.jl` knows: the files
+  # that start no subprocess, in processes of one thread on the runner's
+  # four vCPUs, and the two that do (the thread-independence test and the
+  # MPI test under MPICH_jll), which would otherwise run after them in the
+  # same job. The runner sizes itself by its default budget of three
+  # cores, as on the laptop.
+  quick:
+    name: Quick - ${{ matrix.part }}
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run == 'quick')
+    runs-on: ubuntu-latest
+    # One and a half times the budget of ten minutes (TESTING.md,
+    # "Budgets"): a job that needs more is over budget, and is brought
+    # back by moving tests to the gate tier.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
-      # Every cell runs Julia 1.13, the floor of all the Tree* packages since
-      # 2026-10-16. One cell per remaining axis: Linux, macOS (arm64), and
-      # threads.
       matrix:
-        version: ["1.13"]
-        # arm64: Base's `@simd` reductions arrange their partial sums by
-        # CPU target, which "Testing" in `CODE.md` rests on. Only off pull
-        # requests (see `on:` above).
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macOS-latest"]') }}
-        # `threads` is a matrix key, so that the threaded entry below
-        # overwrites it and adds a cell; an entry that only added the key
-        # would merge into the serial Linux cell instead.
-        threads: [1]
-        include:
-          # Threaded. Never instrument this one: a coverage hit is an
-          # atomic increment on one counter per line, so threads running
-          # the same kernel contend on one cache line -- 100x.
-          - version: "1.13"
-            os: ubuntu-latest
-            threads: 4
-    # macOS carries the coverage, because instrumented it is the faster of
-    # the two runners: 23 m 22 against 42 m 02 on Linux, at 1.13. Only off
-    # pull requests. A condition here rather than a `coverage` key in the
-    # matrix: a pull request's matrix has no macOS cell, and an include
-    # entry that matches none adds one.
+        part: [plain, subprocesses]
+    # Precompiled code is built for one fixed CPU, not the runner's own:
+    # GitHub's runners have different x86 CPUs, and a cache built for
+    # `native` on one is refused by another.
     env:
-      COVERAGE: ${{ matrix.os == 'macOS-latest' && matrix.threads == 1 && github.event_name != 'pull_request' }}
-      # Precompiled code is built for one fixed CPU per OS, not the
-      # runner's own; see the viewer job below. `apple-m1` is the oldest
-      # Apple Silicon: GitHub documents every arm64 macOS label as an M1,
-      # but has also run TreeWave's macOS cell on an M2 Pro, and a cache
-      # built for an M1 loads on any later Apple CPU.
-      # The names are per architecture: `x86-64-v3` is an error on arm64.
+      JULIA_CPU_TARGET: "x86-64-v3"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1.13"
+      # Which CPU this runner has, so that a cache that was restored and
+      # then rebuilt anyway can be matched against the runner that saved it.
+      - name: Show the runner's CPU
+        run: lscpu | grep -E '^(Model name|Flags)' | cut -c1-200
+      # The CPU target is part of the key: Julia does not refuse a cached
+      # file built for another target as long as this CPU can run it.
+      - uses: julia-actions/cache@v3
+        with:
+          cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};cpu=${{ env.JULIA_CPU_TARGET }}
+      - uses: julia-actions/julia-buildpkg@v1
+      # Stated, although it is the action's default: the three RHS kernels
+      # carry `@inbounds`, and `--check-bounds=yes` is, with the gate, the
+      # only run that can catch a stencil walking out of its block ("Bounds
+      # checking in the kernels" in `CODE.md`).
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          check_bounds: 'yes'
+          coverage: false
+          test_args: --${{ matrix.part }}
+        env:
+          JULIA_NUM_THREADS: 1
+          TREEHYDRO_TEST_TIER: quick
+
+  # Whether the scheduled run has anything to test: on a Monday always,
+  # on other days only if `main` got a commit in the last day (25 hours,
+  # for the schedule's jitter).
+  changed:
+    name: Scheduled - anything new?
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run == 'scheduled')
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        run: |
+          if [ "${{ github.event_name }}" != schedule ] || [ "$(date -u +%u)" = 1 ] ||
+             [ -n "$(git log -1 --since='25 hours ago' --format=%h)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No commit on main in the last day, and it is not Monday: nothing to run."
+          fi
+
+  # The gate tier on GitHub's runners: bounds checks forced on Linux at one
+  # thread and at four, macOS for arm64, and coverage. Every job is to end
+  # within an hour.
+  scheduled:
+    name: Scheduled - ${{ matrix.os }} - ${{ matrix.threads }} thread(s)${{ matrix.coverage && ' - coverage' || '' }}
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: ${{ matrix.os }}
+    # One and a half times the budget of an hour.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Three processes of one thread on the runner's four vCPUs.
+          - os: ubuntu-latest
+            threads: 1
+            cores: 3
+            bounds: 'yes'
+          # A process of four threads beside the files that spawn: more
+          # threads than vCPUs, which a suite bound by compilation, serial
+          # in each process, bears.
+          # The thread-independence test runs against one thread here, and
+          # against up to four in the cells at one thread.
+          - os: ubuntu-latest
+            threads: 4
+            cores: 8
+            bounds: 'yes'
+          # A macOS runner has three vCPUs and 7 GB: two processes. A cell
+          # that is never assigned a runner ends cancelled with no steps;
+          # it is rerun, and is not a failure (TESTING.md).
+          - os: macOS-latest
+            threads: 1
+            cores: 2
+            bounds: 'yes'
+          # Coverage on a Linux cell without forced bounds checks, and at
+          # one thread: a coverage hit is an atomic increment on one
+          # counter per line, so threads running the same kernel contend
+          # on one cache line, 100x ("Testing" in `CODE.md`). And
+          # `--code-coverage` together with `--check-bounds=yes`
+          # miscompiles on GitHub's AVX-512 Zen 4/5 runners under Julia
+          # 1.13 (TreeGeneralizedHarmonic's CI.yml has the probes).
+          - os: ubuntu-latest
+            threads: 1
+            cores: 3
+            bounds: 'auto'
+            coverage: true
+    env:
+      # One fixed CPU per OS, as in the quick job. `apple-m1` is the
+      # oldest Apple Silicon, and a cache built for it loads on any later
+      # Apple CPU. The names are per architecture: `x86-64-v3` is an error
+      # on arm64.
       JULIA_CPU_TARGET: ${{ matrix.os == 'ubuntu-latest' && 'x86-64-v3' || 'apple-m1' }}
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ matrix.version }}
-      # Which CPU this runner has, so that a cache that was restored and
-      # then rebuilt anyway can be matched against the runner that saved it.
+          version: "1.13"
       - name: Show the runner's CPU
         run: |
           if command -v lscpu >/dev/null; then
@@ -86,39 +172,22 @@ jobs:
           else
             sysctl -n machdep.cpu.brand_string
           fi
-      # The CPU target is part of the key. Julia does not refuse a cached
-      # file built for a different target, as long as this runner's CPU
-      # can run it, so without this the caches saved before the target
-      # was set (built for `native`) would carry on being restored, and
-      # refused only when they landed on a different CPU model.
       - uses: julia-actions/cache@v3
         with:
           cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};cpu=${{ env.JULIA_CPU_TARGET }}
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         with:
-          # One cell, and only where the badge reads it (`env` above). The
-          # dispatch arm keeps the upload path exercisable from a branch.
-          coverage: ${{ env.COVERAGE }}
-          # Explicit because the package now depends on it. The three RHS
-          # kernels carry `@inbounds`, which makes their index arithmetic an
-          # assertion rather than a check; this is the only thing that
-          # falsifies it, since `--check-bounds=yes` overrides `@inbounds`
-          # package-wide and re-checks every index they form. It is already
-          # this action's default, so it changes nothing today -- the point
-          # is that a default which silently changed would turn an unchecked
-          # `@inbounds` into memory corruption rather than a test failure.
-          # See "Bounds checking in the kernels" in `CODE.md`; TreeAMR's
-          # CI.yml carries the same line for the same reason.
-          check_bounds: 'yes'
+          check_bounds: ${{ matrix.bounds }}
+          coverage: ${{ matrix.coverage == true }}
         env:
-          # Every number the suite prints must be identical at one thread
-          # and at four.
           JULIA_NUM_THREADS: ${{ matrix.threads }}
+          TREEHYDRO_TEST_TIER: gate
+          TREE_TEST_CORES: ${{ matrix.cores }}
       - uses: julia-actions/julia-processcoverage@v1
-        if: env.COVERAGE == 'true'
+        if: matrix.coverage == true
       - uses: codecov/codecov-action@v7
-        if: env.COVERAGE == 'true'
+        if: matrix.coverage == true
         with:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -134,15 +203,15 @@ jobs:
   # This job runs them for real and keeps the figures, so a plot that
   # silently stops making sense is visible rather than merely unbroken.
   #
-  # Ungated, unlike the coverage step: coverage is a report whose consumer
-  # only reads `main`, while this is a check, and a pull request is exactly
-  # where a broken viewer should be caught. It runs beside the three test
-  # cells rather than after them, so it is not on the critical path.
+  #
+  # On the schedule, beside the gate tier (TESTING.md): a pull request that
+  # breaks a viewer is found by the next scheduled run, not by its own.
   viewer:
-    name: Viewer (bin/)
+    name: Scheduled - viewer (bin/)
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-latest
-    # As on the test job: a guard against a runtime regression, not a
-    # budget. Measured cold on the first run, 11 m 43 -- of which 7 m 31 is
+    # A guard against a runtime regression, not a budget. Measured cold on the first run, 11 m 43 -- of which 7 m 31 is
     # instantiating CairoMakie and 3 m 50 the four renders -- so 30 leaves
     # 2.5x of headroom over a cold draw, and a warm one skips most of the
     # precompilation.

@@ -89,7 +89,11 @@ function type_runs(::Type{T}) where {T}
     return (; sod1, sod1_ts, sod2, blast, tracked)
 end
 
-const TYPE_RUNS = Dict(T => type_runs(T) for T in TYPE_FLOATS)
+# The quick tier runs `Float64` and `Float32`, and the gate `Float32x2` as
+# well ("Testing" in `CODE.md`): the limb type compiles every driver again,
+# and the claims below are made at `Float32` too.
+type_tier(T) = T == Float32x2 ? :gate : :quick
+const TYPE_RUNS = Dict(T => type_runs(T) for T in TYPE_FLOATS if tier_runs(type_tier(T)))
 
 @testset "The chunk count is not given one more by rounding: T=$T" for T in TYPE_FLOATS
     # Guards `evolve!`'s cadence against the quotient `t_end / chunk` landing
@@ -106,7 +110,7 @@ const TYPE_RUNS = Dict(T => type_runs(T) for T in TYPE_FLOATS)
     @test TreeHydro.chunk_count(T(1 // 10), T(1 // 3)) == 1
 end
 
-@testset "The last chunk ends at t_end exactly: T=$T" for T in TYPE_FLOATS
+@tier_each type_tier(T) @testset "The last chunk ends at t_end exactly: T=$T" for T in TYPE_FLOATS
     # Guards the other half of the chunk-count fix: a run that stopped at
     # `nchunks · chunk` rather than at `t_end` would measure its error and
     # its totals at a time an ulp before the one it was asked for — last
@@ -122,7 +126,7 @@ end
     T === Float32 && @test 20 * T(1 // 200) != T(1 // 10)
 end
 
-@testset "Every number a run returns carries the run's type: T=$T" for T in TYPE_LOWER
+@tier_each type_tier(T) @testset "Every number a run returns carries the run's type: T=$T" for T in TYPE_LOWER
     # At `Float32` a `Float64` here names a promotion inside the run; at
     # `Float32x2` a hardware-only method would have been a `MethodError` long
     # before, so reaching these lines is most of that claim.
@@ -143,7 +147,7 @@ end
     @test eltype(r.blast.u) === T
 end
 
-@testset "A lower precision builds the Float64 mesh and floors the same cells: T=$T" for T in TYPE_LOWER
+@tier_each type_tier(T) @testset "A lower precision builds the Float64 mesh and floors the same cells: T=$T" for T in TYPE_LOWER
     # The claim that makes a reduced-precision run a rehearsal of the
     # `Float64` one rather than a different experiment: the refinement
     # criterion, the step count and the floors take the same decisions. A
@@ -176,7 +180,7 @@ end
           "against $(x.reset_hits) and $(x.ghost_hits)"
 end
 
-@testset "The errors are the discretization's, not the arithmetic's: T=$T" for T in TYPE_LOWER
+@tier_each type_tier(T) @testset "The errors are the discretization's, not the arithmetic's: T=$T" for T in TYPE_LOWER
     # Guards a lower precision that runs, builds the right mesh, and answers
     # with its roundoff rather than with the scheme: the L1 errors against
     # the host `Float64` references, the blast's shock radius and peak, all

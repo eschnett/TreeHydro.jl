@@ -104,14 +104,19 @@ const CAP1_KH = tracked_kh(; cap=1)
 const COARSE_KH = uniform_kh(; scale=1)
 const MID_KH = uniform_kh(; scale=2)
 
-const TRACKED_KH_E = tracked_kh(:hlle)
-const FINE_KH_E = uniform_kh(:hlle; scale=2^KH.cap)
-const MID_KH_E = uniform_kh(:hlle; scale=2)
-const COARSE_KH_E = uniform_kh(:hlle; scale=1)
+# The HLLE runs and the `Float32` one are the gate tier's ("Testing" in
+# `CODE.md`): each compiles a second instance of every driver for a claim
+# the quick tier keeps elsewhere at its cheapest — the flux's on the
+# entropy wave and Sod (`riemann_tests.jl`, `evolution_tests.jl`), the
+# precision's in `type_tests.jl`.
+const TRACKED_KH_E = gate_run(() -> tracked_kh(:hlle))
+const FINE_KH_E = gate_run(() -> uniform_kh(:hlle; scale=2^KH.cap))
+const MID_KH_E = gate_run(() -> uniform_kh(:hlle; scale=2))
+const COARSE_KH_E = gate_run(() -> uniform_kh(:hlle; scale=1))
 
 const SHORT_KH = tracked_kh(; t_end=KH_SHORT)
 const SHORT_KH_NOFIX = tracked_kh(; t_end=KH_SHORT, fixup=false)
-const SHORT_KH_32 = tracked_kh(; t_end=KH_SHORT, T=Float32)
+const SHORT_KH_32 = gate_run(() -> tracked_kh(; t_end=KH_SHORT, T=Float32))
 
 # The grid the four meshes of the cap sweep share: the coarsest of them is the
 # uniform `32²` control, so that is the common ground and `reduce_to_grid`
@@ -479,7 +484,7 @@ end
     end
 end
 
-@testset "HLLE against HLLC on a contact-dominated flow, and the flux decided" begin
+@tier :gate @testset "HLLE against HLLC on a contact-dominated flow, and the flux decided" begin
     # The measurement `CODE.md`'s "Riemann solver" defers to this milestone,
     # and the criterion was written down **before** the HLLE runs were made:
     #
@@ -569,7 +574,7 @@ end
           "Kelvin–Helmholtz default, the package-wide default stays HLLE"
 end
 
-@testset "Float32 reproduces the mesh and the linear phase, and not the rest" begin
+@tier :gate @testset "Float32 reproduces the mesh and the linear phase, and not the rest" begin
     # `CODE.md` says the claim at `Float32` is the mesh statistics of the first
     # chunks and `M(t)` through the linear phase, and **not** the final state:
     # the instability amplifies roundoff exponentially, so two precisions

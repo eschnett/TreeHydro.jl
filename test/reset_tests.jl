@@ -35,22 +35,8 @@
 # The numbers recorded in the comments are in `CODE.md` under "Floors and
 # the atmosphere"; a changed number is a regression.
 
-# The conservative family at the interface order the scheme wants, as every
-# other test file runs it.
-reset_ops() = Operators(family=Conservative, prolongation=3, restriction=2)
-
-"""
-Floors whose atmosphere pressure sits three orders above the pressure floor.
-
-That gap is not decoration. A reset atmosphere cell is written as
-`prim2con(eos, (ρ_atm, 0…, p_atm))` and read back by the next `con2prim`; if
-`p_atm` sat *at* `p_floor`, the round trip could land a fraction of an ulp
-below it and the pressure rule would fire on a cell the reset had just
-placed — which is the configuration `Floors` refuses outright when `p_atm <
-p_floor` and the one this leaves room around.
-"""
-reset_floors(::Type{T}) where {T} =
-    Floors{T}(; ρ_atm=T(1 // 10^4), p_atm=T(1 // 10^5), p_floor=T(1 // 10^8))
+# `reset_ops` and `reset_floors` are in `helpers/common.jl`, with
+# `vacuum_setup` below: `stepping_tests.jl` uses them too.
 
 """
 One conserved cell state per population the floors distinguish, chosen so
@@ -128,7 +114,7 @@ function owned_states(U::FieldSet{T,D}, u) where {T,D}
             for b in 1:nblocks(U) for idx in CartesianIndices(ntuple(_ -> N, D))]
 end
 
-@testset "The reset reaches a fixed point in one application: T=$T, D=$D" for
+@tier_each (T == Float64 && D == 1 ? :quick : :gate) @testset "The reset reaches a fixed point in one application: T=$T, D=$D" for
         T in (Float64, Float32), D in (1, 2, 3)
     # A reset that had to be applied twice would not be a reset: the stage
     # hook and the step hook would be two different schemes rather than two
@@ -172,7 +158,7 @@ end
           "$hits_twice, |twice − once|∞ = $worst against a state scale of $scale"
 end
 
-@testset "con2prim of the reset state is the floored P, and healthy cells do not move: T=$T, D=$D" for
+@tier_each (T == Float64 && D == 1 ? :quick : :gate) @testset "con2prim of the reset state is the floored P, and healthy cells do not move: T=$T, D=$D" for
         T in (Float64, Float32), D in (1, 2)
     # The consistency the whole design rests on. The reset writes `U`; the
     # next right-hand side recovers `P` from it and reconstructs face states
@@ -218,7 +204,7 @@ end
     @test floored > 0 && untouched > 0
 end
 
-@testset "The injection is the hand-computed Σ hᴰ ΔU and the count is the cells: T=$T, D=$D" for
+@tier_each (T == Float64 && D == 1 ? :quick : :gate) @testset "The injection is the hand-computed Σ hᴰ ΔU and the count is the cells: T=$T, D=$D" for
         T in (Float64, Float32), D in (1, 2)
     # What the accounting is *for*: on Sedov the drift is claimed as fixup
     # roundoff plus a measured injection, and a measured injection that did
@@ -271,7 +257,7 @@ end
     @test all(U -> all(isfinite, U), owned_states(n.U, n.u))
 end
 
-@testset "The injection's totals, the drift's totals and the scales are one reduction, bit for bit: T=$T, D=$D" for
+@tier_each (T == Float64 && D == 1 ? :quick : :gate) @testset "The injection's totals, the drift's totals and the scales are one reduction, bit for bit: T=$T, D=$D" for
         T in (Float64, Float32), D in (1, 2, 3)
     # Guards the three methods drifting apart. The injection is measured with
     # the state-vector `conserved_totals(U, u)`, the drift it is netted
@@ -304,7 +290,7 @@ end
     @test totals isa NTuple{D + 2,T}
 end
 
-@testset "The ghost population is counted over the stored extent: T=$T, D=$D" for
+@tier_each (T == Float64 && D == 1 ? :quick : :gate) @testset "The ghost population is counted over the stored extent: T=$T, D=$D" for
         T in (Float64, Float32), D in (1, 2)
     # `block_mapreduce` reduces a block's interior, which is exactly the
     # range this count must *not* use: the whole point of the population
@@ -340,32 +326,7 @@ end
     @test hand_ghost > 0                          # the count is not trivially 0
 end
 
-# The state a step has to survive: blocks of gas alternating with blocks of
-# vacuum a hundred times below `ρ_atm`, so that the interior of a vacuum
-# block is still vacuum after one step while its edge is not.
-function vacuum_setup(::Type{T}, ::Val{D}; N=8, roots=2) where {T,D}
-    forest = hydro_forest(Val(D), N; roots=roots, refined=false, T=T)
-    U = FieldSet{T}(forest, D + 2; G=2)
-    eos = IdealGas(T(7 // 5))
-    floors = reset_floors(T)
-    p = HydroProblem(U, reset_ops(); eos=eos, floors=floors, limiter=:minmod)
-    u = statevector(U)
-    arr = statearray(u, U)
-    host = zeros(T, size(arr))
-    zeros_ = ntuple(_ -> zero(T), Val(D))
-    gas = prim2con(eos, (one(T), zeros_..., one(T)))
-    vac = prim2con(eos, (floors.ρ_atm / 100, zeros_..., floors.p_atm / 100))
-    for b in 1:nblocks(U), idx in CartesianIndices(ntuple(_ -> N, D))
-        cell = isodd(b) ? vac : gas
-        for v in 1:(D + 2)
-            host[Tuple(idx)..., v, b] = cell[v]
-        end
-    end
-    copyto!(arr, host)
-    return (forest=forest, U=U, p=p, u=u, eos=eos, floors=floors)
-end
-
-@testset "One SSPRK33 step comes out floored under :stage and :step and not under :none: T=$T, D=$D" for
+@tier_each (T == Float64 && D == 1 ? :quick : :gate) @testset "One SSPRK33 step comes out floored under :stage and :step and not under :none: T=$T, D=$D" for
         T in (Float64, Float32), D in (1, 2)
     # The wiring, and the reason it is a test rather than a reading of the
     # integrator's source. The limiter hooks are keywords of the integrator

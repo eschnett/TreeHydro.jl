@@ -24,7 +24,8 @@
 #     plain data refuse;
 #   * a two-dimensional restart whose interface schedules or ghosts are not
 #     rebuilt as an uninterrupted run rebuilds them;
-#   * a restart whose continuation depends on the thread count;
+#   * a restart whose continuation depends on the thread count (guarded in
+#     `threading_tests.jl`, which starts the subprocess it needs);
 #   * a reflecting forest whose walls or parities do not survive a load, and
 #     a file from before the recipe recorded them that no longer reads;
 #   * a restart with another parameter, or from another application's file,
@@ -206,7 +207,7 @@ end
     @test length(TreeHydro.checkpoint_files(prefix3)) == 1
 end
 
-@testset "A Float32x2 run restarts exactly" begin
+@tier :gate @testset "A Float32x2 run restarts exactly" begin
     # Guards the limb path twice: the run state's reals, which TreeAMR's
     # plain data refuse as MultiFloat scalars and `plain_reals` stores as
     # limbs, and the field set, which TreeAMR stores as limbs itself.
@@ -225,7 +226,7 @@ end
     @test eltype(files[1].fieldsets["U"].state) === T
 end
 
-@testset "A two-dimensional run that floors cells restarts exactly" begin
+@tier :gate @testset "A two-dimensional run that floors cells restarts exactly" begin
     # Guards what a one-dimensional tube cannot: the interface schedules and
     # the corner ghosts rebuilt after a load, and every floor population —
     # owned resets, ghost hits, the injection — carried across it. The blast
@@ -238,33 +239,8 @@ end
     @test ckpt_same(last(calls), ref)
 end
 
-@testset "A restart at another thread count is the uninterrupted run" begin
-    # Guards a continuation that depends on the thread count — a load placed
-    # differently, a schedule rebuilt in another order — which no in-process
-    # test can see. The subprocess restarts from this process's file, and
-    # its digest must be this process's uninterrupted run's, character for
-    # character.
-    ref = restart_run()
-    prefix = joinpath(mktempdir(), "sedov")
-    r = restart_run(; checkpoint_path_prefix=prefix, checkpoint_every_chunks=4,
-                    checkpoint_sync_to_disk=false)
-    # Writing a checkpoint changes nothing about the run that writes it.
-    @test restart_lines(r) == restart_lines(ref)
-    # Chunks 4 and 8, the last on a chunk boundary; the subprocess continues
-    # from the first.
-    @test length(r.checkpoints_written) == 2
-    file = first(r.checkpoints_written)
-    other = Threads.nthreads() == 1 ? max(2, min(4, Sys.CPU_THREADS)) : 1
-    script = joinpath(@__DIR__, "restart_workload.jl")
-    project = Base.active_project()
-    out = read(`$(Base.julia_cmd()) --threads=$other --project=$project $script $file`,
-               String)
-    lines = split(chomp(out), '\n')
-    @test lines == restart_lines(ref)
-    for (a, b) in zip(lines, restart_lines(ref))
-        a == b || @info "restart differs at $other thread(s)" subprocess = a here = b
-    end
-end
+# The restart at another thread count is in `threading_tests.jl`, beside
+# the other claim that needs a subprocess: this file starts none.
 
 # One checkpoint of the tube, at chunk 2 of 10 (`t = 1/100`), for the
 # refusals below: the first of the five a run writes every two chunks, the

@@ -10,6 +10,8 @@
 # the path a device state takes — and that the scratch `evolve!` hands from
 # one chunk to the next changes no bit.
 
+using KernelAbstractions: @kernel, @index
+
 # IMEXRungeKutta through the package's own binding: it is a dependency of
 # the package and not of the test environment.
 const IRK = TreeHydro.IRK

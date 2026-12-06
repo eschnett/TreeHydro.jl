@@ -112,7 +112,7 @@ blocks_where(P, pred) =
 quiet_floors(T=Float64) = Floors{T}(; ρ_atm=T(1 // 10^12), p_atm=T(1 // 10^12),
                                     p_floor=T(1 // 10^12))
 
-@testset "τ fires at Sod's discontinuity and nowhere else: D=$D" for D in (1, 2)
+@tier_each (D == 1 ? :quick : :gate) @testset "τ fires at Sod's discontinuity and nowhere else: D=$D" for D in (1, 2)
     # The failure mode on both sides. A criterion whose floor is wrong
     # fires on the flat states as well and refines the whole tube — which
     # is what TreeWave measured when its floor was scale-free — and one

@@ -29,6 +29,11 @@
 # static two-level and tracked meshes. The physics claims themselves are
 # the host suite's; what this file claims is that the device answers them
 # the same way. See "Step 14" in `CODE.md`.
+#
+# The quick tier runs the first testset, every driver on the device once;
+# the gate tier the other three as well ("Testing" in `CODE.md`). With the
+# CPU standing in they are plumbing, and on a device the gate runs them
+# all, as does the laptop's Metal run (`CLAUDE.md`, "Commands").
 
 using KernelAbstractions: CPU, Backend, get_backend
 
@@ -64,9 +69,25 @@ const DEVICE_LABEL = string(nameof(typeof(DEVICE)))
 # makes its claims at — so there the device answers *those* runs, not
 # merely their single-precision shadows. Not on the CPU stand-in, where a
 # second type would double CI's cost for a comparison that is exact by
-# construction.
-const DEVICE_TYPES = DEVICE_NAME == "cuda" && DEVICE isa Backend && !(DEVICE isa CPU) ?
-                     (Float32, Float64) : (Float32,)
+# construction. `TREEHYDRO_TEST_T=Float32` or `=Float64` runs that type
+# alone: the gate runs the two on CUDA as two processes
+# (`jobs/gate-gpu.toml`).
+const DEVICE_TYPES = let name = get(ENV, "TREEHYDRO_TEST_T", "")
+    types = DEVICE_NAME == "cuda" && DEVICE isa Backend && !(DEVICE isa CPU) ?
+            (Float32, Float64) : (Float32,)
+    if name == "Float32"
+        (Float32,)
+    elseif name == "Float64"
+        DEVICE_NAME == "metal" &&
+            error("TREEHYDRO_TEST_T=Float64 on Metal, which has no hardware Float64")
+        (Float64,)
+    elseif isempty(name)
+        types
+    else
+        error("TREEHYDRO_TEST_T must be \"Float32\" or \"Float64\", got \"$name\"")
+    end
+end
+@info "Device tests on $DEVICE_LABEL in $(join(DEVICE_TYPES, " and "))"
 
 const DEVICE_OPS = Operators(family=Conservative, prolongation=3, restriction=2)
 
@@ -174,7 +195,7 @@ device_sedov(::Type{T}, backend; D=2, N=8, t_end=1 // 20, r₀=1 // 16,
           "$(dev.r_s) against $(host.r_s), peak $(dev.peak) against $(host.peak)"
 end
 
-@testset "The coarse-fine faces conserve on $DEVICE_LABEL at $T" for T in DEVICE_TYPES
+@tier :gate @testset "The coarse-fine faces conserve on $DEVICE_LABEL at $T" for T in DEVICE_TYPES
     # Guards the interface flux restriction on a device: the one kernel of
     # TreeAMR's M8 this package exists to exercise, and the one whose
     # absence a device run would not notice — the run completes, the error
@@ -224,7 +245,7 @@ end
           "$(host.l1), drift $(dev.drift) against $(host.drift)"
 end
 
-@testset "A tracked mesh on $DEVICE_LABEL builds the host's mesh at $T" for T in DEVICE_TYPES
+@tier :gate @testset "A tracked mesh on $DEVICE_LABEL builds the host's mesh at $T" for T in DEVICE_TYPES
     # Guards the regrid on a device: `hydro_flags`' two `firing_boxes`
     # sweeps, the boundary hook reaching `regrid!` and
     # `adapt_to_initial_data!` on a device field set, and the problem rebuilt
@@ -302,7 +323,7 @@ end
     @test all(v -> dev.r.drift[v] ≤ device_drift_bound(dev.r, v, T), (1, 2, 4))
 end
 
-@testset "The floors fire on the same cells on $DEVICE_LABEL in D = 3 at $T" for T in DEVICE_TYPES
+@tier :gate @testset "The floors fire on the same cells on $DEVICE_LABEL in D = 3 at $T" for T in DEVICE_TYPES
     # Guards the floor populations in three dimensions, where the blast
     # crosses a coarse-fine face in every direction at once and the
     # prolongation fills edge and corner ghosts: the ghost floor count is

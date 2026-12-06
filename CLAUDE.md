@@ -86,40 +86,72 @@ Two rules follow from `CODE.md` and govern every change here:
 
 ## Commands
 
-One suite, run whole, at every thread count; `CODE.md`'s "Testing" has
-the discipline and the measurement behind it. Every claim in "Measured
-results" comes from a test that runs here, so this is what to run before
-recording a number. About 6 minutes at one thread and 5 at four on this
-machine (the history is under "Suite timings" in `HISTORY.md`);
-`test/checkpoint_tests.jl` alone, in a fresh process, is 51 s with its
-compilation, 14 s of it the subprocess. **This machine is shared**: a
-timing is worth comparing only against another taken back to back under
-the same load. `Pkg.test` does not inherit `-t`, so the thread count has
-to be passed explicitly:
+The tests run in tiers, each within a budget, by the rules of TreeAMR's
+`TESTING.md`, which hold for every Tree* repository; `CODE.md`,
+"Testing", says what is in which tier here and why. The tier variable is
+**`TREEHYDRO_TEST_TIER`** (`quick` unless set; `gate`, `full`). A run
+sizes itself by its core budget (`TREE_TEST_CORES`, three unless set),
+never by the machine, and takes the machine-wide test lock, waiting for it
+while another run holds it (minutes, if another session is testing). The
+layout over processes, the tiers and the lock are TreeAMR's shared test
+code, `test/shared/TreeTests.jl`, which `runtests.jl` includes from the
+TreeAMR it tests against. **This machine is shared**: a timing is worth
+comparing only against another taken back to back under the same load.
+
+**Before opening a pull request, run the local run**: the quick tier, the
+plain files in processes of one thread, then the two files that spawn
+(the budget is 5 min; `CODE.md`, "Testing", has the time):
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.test()'
+JULIA_NUM_PRECOMPILE_TASKS=3 julia --project=. -e 'using Pkg; Pkg.test()'
+```
+
+One file or several, after the helpers, in one process, whatever their
+tier — what a change needs while it is being made:
+
+```bash
+julia --project=test test/runtests.jl sod_tests driver_tests
+```
+
+`TREEHYDRO_TEST_TIER=gate` runs the testsets the quick tier leaves out,
+and `TREE_TEST_VERBOSE=1` prints every testset's time. `Pkg.test` does not
+inherit `-t`; the thread count is passed explicitly
+(`Pkg.test(; julia_args = ["--threads=4"])`), and the files that spawn
+start their subprocess at another count either way:
+`test/threading_tests.jl` at up to four threads if the run is at one (the
+budget, at least two), at one if it is at more, and `test/mpi_tests.jl`
+three ranks. **Do not set
+`JULIA_EXCLUSIVE=1` for a one-thread run**: the parent pins itself to one
+CPU and the subprocess inherits the mask (TreeGeneralizedHarmonic met this
+on Symmetry).
+
+**Before a merge, the gate**: the gate tier on a cluster, on the pull
+request's head commit, as `jobs/gate.toml` (a CPU node: bounds-checked at
+one thread, on four threads, and the MPI test under the site's MPI) and
+`jobs/gate-gpu.toml` (the device tests on CUDA, in `Float64` and
+`Float32`). `ci/gate.sh` finds TreeAMR's script in the test environment,
+which must be instantiated, and runs it on this repository: it snapshots
+the commit, submits both and reports; with `--post` it sets the commit
+status `gate`, which a session may do on the head commit of a pull request
+it opened and nowhere else. `TESTING.md` is the standing answer for these
+jobs:
+
+```bash
+ci/gate.sh submit --site trillium --gpu-site symmetry
 ```
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--threads=4"])'
+ci/gate.sh collect --site trillium --gpu-site symmetry --post <sha>
 ```
 
-The last file, `test/threading_tests.jl`, spawns a subprocess at the other
-thread count — four if the suite runs at one, one if it runs at more — and
-compares twelve digest lines character for character; about twenty
-seconds. **Do not set `JULIA_EXCLUSIVE=1` for a one-thread suite**: the
-parent pins itself to one CPU and the subprocess inherits the mask
-(TreeGeneralizedHarmonic met this on Symmetry).
-
-And the checked run, which is a *different* claim rather than a slower
-version of the same one: the three RHS kernels carry `@inbounds`, so their
-indices are an assertion, and this is the only thing that falsifies it.
-Because it overrides `@inbounds` package-wide it never runs the code the
-package actually ships — so it does not replace a plain run, which is the
-only one that can catch a wrong answer. Run both before recording a
-number. It took **6 m 33** against 5 m 01 plain the last time it was
-measured.
+The bounds-checked run is a *different* claim from a plain one rather than
+a slower version of it: the three RHS kernels carry `@inbounds`, so their
+indices are an assertion, and `--check-bounds=yes` is the only thing that
+falsifies it. Because it overrides `@inbounds` package-wide it never runs
+the code the package actually ships — so it does not replace a plain run,
+which is the only one that can catch a wrong answer. The quick run on
+GitHub and the gate's first run are bounds-checked; the laptop's and the
+gate's threaded run are not. By hand:
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--check-bounds=yes"])'
@@ -214,20 +246,20 @@ depends on one), and so do the device tests, which are opt-in:
 julia --project=/tmp/thgpu -e 'using Pkg; Pkg.develop(path="."); Pkg.add(["Metal", "KernelAbstractions", "TreeAMR", "TreeIOHDF5", "MultiFloats"])'
 ```
 
-(`TreeIOHDF5` for `test/checkpoint_tests.jl`; the device file alone, as
-the Symmetry job runs it, does not need it.)
+(`TreeIOHDF5` for `test/checkpoint_tests.jl`; the device file alone does
+not need it.) Never add a device package to `test/Project.toml`. The device
+file alone, which is what a device change needs and the local run's second
+half — about 70 s on Metal in the quick tier and 2 m 20 in the gate tier
+(`TREEHYDRO_TEST_TIER=gate`, all four testsets), `Float32` only; on CUDA it
+runs `Float64` as well, and `TREEHYDRO_TEST_T=Float32` or `=Float64` runs
+one of them:
 
 ```bash
-TREEHYDRO_TEST_BACKEND=metal julia --project=/tmp/thgpu test/runtests.jl
+TREEHYDRO_TEST_BACKEND=metal julia --project=/tmp/thgpu -t 2 test/runtests.jl device_tests
 ```
 
 Without the variable `test/device_tests.jl` runs with the CPU standing in
-for the device. The file alone, which is what a device change needs — about
-1 m 30 on Metal, `Float32` only; on CUDA it runs `Float64` as well:
-
-```bash
-TREEHYDRO_TEST_BACKEND=metal julia --project=/tmp/thgpu -t 4 -e 'using Test, TreeAMR, TreeHydro; @testset "device" begin include("test/device_tests.jl") end'
-```
+for the device, which is what the suite does.
 
 On Symmetry, from a checkout of its own (rsync the tree to
 a fresh directory; never into one whose jobs are running):
@@ -374,11 +406,18 @@ Each rule is explained in `CODE.md`, in the section named after it.
 - **In `sedov_reference.jl`, never form `V − V₀`** ("Sedov blast wave").
 - **The `E₀` the similarity law takes is the measured one** ("Sedov blast
   wave").
-- **Every test file is `include`d into the same `Main`, so a top-level
-  `const` name must be unique across files — and Julia will not tell you.**
-  Name a file's shared runs with their case (`TRACKED_SEDOV_1D`); the
-  source-text check in `runtests.jl` is the only guard, so keep it
-  ("Testing").
+- **Every test file runs on its own after `test/helpers/common.jl`, and
+  the files of one process share its `Main`.** A definition a second test
+  file uses goes in `test/helpers/`, never in a test file, and each file
+  states the `using`s it needs beyond the helper's. A top-level `const`
+  name must be unique across files — and Julia will not tell you: name a
+  file's shared runs with their case (`TRACKED_SEDOV_1D`); the source-text
+  check in `runtests.jl` is the only guard, so keep it ("Testing").
+- **A new test is in the quick tier until it is measured not to fit**, and
+  a claim leaves the quick tier only when its cheapest instance does not
+  fit: move instances (`@tier_each`), not claims. A testset marked
+  `@tier :gate` whose runs are top-level `const`s needs those guarded by
+  `tier_runs(:gate)`, or the quick tier still pays for them ("Testing").
 - **A count taken as the ceiling of a float quotient gets one more at
   `Float32`**: any new count of intervals built from a float quotient wants
   `chunk_count`'s rule ("Step 12 — precision").
@@ -504,7 +543,7 @@ Match TreeAMR's, since the three packages are read together:
 - **Measured numbers go into `CODE.md`**, beside the prediction they
   confirm or correct, so a regression shows up as a changed number and
   not as a test that merely still passes. The test that produces one runs
-  in the suite, on every push, like every other. A number a later
+  in the gate tier, before every merge, like every other. A number a later
   measurement replaces moves to `HISTORY.md`.
 
 ## Repository facts
@@ -524,18 +563,18 @@ Match TreeAMR's, since the three packages are read together:
 - **`bin/` has its own `Manifest.toml`**, so the viewers can resolve a
   different TreeAMR from the tests; grep for `TreeAMR =` across both
   `Project.toml`s rather than editing from memory ("File layout").
-- One workflow with two jobs: `.github/workflows/CI.yml`. `test` runs the
-  whole suite on every change that touches something other than Markdown
-  or `docs/`, at Julia 1.13, in two tiers, the same in every Tree*
-  repository: a pull request runs the two Linux cells (one and four
-  threads), uninstrumented; a push to `main`, a weekly schedule and a
-  manual dispatch add macOS (the arm64 reduction claim and the coverage,
-  collected on that cell only). Tags are not tested. So **run the full
-  suite locally before opening a pull request**: that is the macOS run the
-  pull request does not get. `viewer` instantiates `bin/` and renders all
-  four figures, ungated, on pull requests too. Treat every CI
-  timing as ±70%. `CI.yml`'s comments state the arrangement, not how it was
-  arrived at; the reasons are in `CODE.md`'s "Testing" and the history in
+- One workflow, `.github/workflows/CI.yml`, with TreeAMR's `TESTING.md`
+  for its rules: a pull request and a push to `main` run the quick tier on
+  Linux at Julia 1.13, bounds checks forced, in two jobs (`--plain`, the
+  files that start no subprocess, and `--subprocesses`, the two that
+  do). The schedule — daily at 06:20 UTC when `main` changed in the last
+  day, and every Monday regardless — runs the gate tier on Linux at one
+  and four threads, macOS (the arm64 reduction claim), coverage (on a
+  Linux cell at one thread without forced bounds checks) and the viewers.
+  Markdown-only changes and tags run nothing. So **run the local run
+  before opening a pull request, and the gate before it is merged**
+  ("Commands"). Treat every CI timing as ±70%. `CI.yml`'s comments state
+  the arrangement, not how it was arrived at; the reasons are in `CODE.md`'s "Testing" and the history in
   `HISTORY.md`.
 - Sibling checkouts: `~/src/jl/TreeAMR` (the mesh; read its `CLAUDE.md`
   and `CODE.md` for the API and its sharp edges) and `~/src/jl/TreeWave`

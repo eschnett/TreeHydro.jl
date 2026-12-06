@@ -28,12 +28,8 @@ using KernelAbstractions: CPU, get_backend
 
 const EVOLUTION_DIMS = (1, 2)
 
-# The operators the conservative family wants for a second-order scheme:
-# prolongation of order 3, one more than the scheme's own, as TreeAMR's
-# interface-order rule has it. Nothing here refines, so only the family
-# matters; it is spelled out so that the refined runs of step 5 differ from
-# these in the mesh and in nothing else.
-evolution_ops() = Operators(family=Conservative, prolongation=3, restriction=2)
+# `evolution_ops`, the operators every run here uses, is in
+# `helpers/common.jl`: `stepping_tests.jl` uses them too.
 
 # A uniform periodic mesh carrying the entropy wave, its problem and its
 # state vector: the smooth data every claim below is made on. `roots = 2`
@@ -99,7 +95,7 @@ function residual_error(::Type{T}, ::Val{D}; N, roots=4) where {T,D}
     return (linf=volume_weighted_norm(s.U, err; p=Inf), h=minimum_spacing(T, s.forest))
 end
 
-@testset "The primitives are current in every stored cell: D=$D" for
+@tier_each (D == 1 ? :quick : :gate) @testset "The primitives are current in every stored cell: D=$D" for
         D in (1, 2, 3)
     # Guards the launch, not the arithmetic: `con2prim` itself is tested in
     # `eos_tests.jl`, and what can go wrong here is the range. A pass over
@@ -220,7 +216,7 @@ end
     @test issorted(errs; rev=true)
 end
 
-@testset "A uniform state has exactly zero right-hand side: D=$D" for
+@tier_each (D == 1 ? :quick : :gate) @testset "A uniform state has exactly zero right-hand side: D=$D" for
         D in (1, 2, 3)
     # The discrete statement that the scheme is *conservative in form*:
     # every face of every block computes the same flux from the same

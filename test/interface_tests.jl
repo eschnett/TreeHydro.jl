@@ -44,7 +44,7 @@
 # the mesh and in nothing else.
 interface_ops(p=3) = Operators(family=Conservative, prolongation=p, restriction=2)
 
-@testset "The fixup is what conserves at a coarse-fine face: D=$D" for D in (1, 2, 3)
+@tier_each (D == 1 ? :quick : :gate) @testset "The fixup is what conserves at a coarse-fine face: D=$D" for D in (1, 2, 3)
     # The claim in its cheapest and most direct form, and the only one that
     # runs in 3D: the M3 static two-level mesh, the smooth entropy wave, no
     # limiter and no regridding, so the interface flux restriction is the
@@ -100,7 +100,7 @@ interface_ops(p=3) = Operators(family=Conservative, prolongation=p, restriction=
                                         sigdigits=3)) of the scale"
 end
 
-@testset "The interface-order rule holds for a system: D=$D" for D in (1, 2)
+@tier_each (D == 1 ? :quick : :gate) @testset "The interface-order rule holds for a system: D=$D" for D in (1, 2)
     # `CODE.md`'s prediction for the system, measured. A flux divergence
     # divides an `O(hᵖ)` ghost error by `h` once, so the interface caps the
     # global rate at `p`; against a second-order scheme that is 1 at
@@ -322,7 +322,7 @@ end
         Val(1), 8; roots=(2,), refined=:middle)
 end
 
-@testset "Sod conserves across a coarse-fine face the shock crosses: D=$D" for
+@tier_each (D == 1 ? :quick : :gate) @testset "Sod conserves across a coarse-fine face the shock crosses: D=$D" for
         D in (1, 2)
     # The failure this guards against is the one the entropy wave cannot
     # produce: a *shock* passing through a coarse-fine face. The refined
@@ -418,7 +418,7 @@ end
     end
 end
 
-@testset "A refined region may touch the Dirichlet face: D=$D" for D in (1, 2)
+@tier_each (D == 1 ? :quick : :gate) @testset "A refined region may touch the Dirichlet face: D=$D" for D in (1, 2)
     # The configuration "Boundaries" in `CODE.md` asks for, and the one
     # thing step 4 could not exercise: the physical-boundary hook filling
     # the outer ghosts of a *fine* block, with a coarse-fine face at the

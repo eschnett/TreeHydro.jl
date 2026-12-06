@@ -14,6 +14,7 @@
 # exactly the bug.
 
 include("thread_workload.jl")
+include("restart_workload.jl")
 
 @testset "A run is bit-identical across thread counts" begin
     # The acceptance test. The thread count is a command-line argument to
@@ -32,7 +33,11 @@ include("thread_workload.jl")
     @test !occursin("regrids=0", reference[6])
     @test !occursin("resets=0", reference[end])
 
-    other = Threads.nthreads() == 1 ? max(2, min(4, Sys.CPU_THREADS)) : 1
+    # The other thread count is sized by the core budget, not by the
+    # machine: this process only waits while the subprocess runs, so the
+    # subprocess may keep the budget busy, up to four threads
+    # (`SPAWNING_CORES` in `test_groups.jl`), and at least two.
+    other = Threads.nthreads() == 1 ? clamp(core_budget(), 2, 4) : 1
     script = joinpath(@__DIR__, "thread_workload.jl")
     # The *active* project, not `test/`: under `Pkg.test` the tests run in a
     # sandbox and `test/Project.toml` has no manifest of its own.
@@ -45,5 +50,42 @@ include("thread_workload.jl")
     # and the chunk rather than two long outputs.
     for (a, b) in zip(lines, reference)
         a == b || @info "digest differs at $other thread(s)" subprocess = a here = b
+    end
+end
+
+# Moved here from `checkpoint_tests.jl`, so that the files that start a
+# subprocess are this one and `mpi_tests.jl` ("Testing" in `CODE.md`). The
+# gate tier's: the quick tier keeps the restart (`checkpoint_tests.jl`) and
+# the thread-count independence (above) at their cheapest, and this is
+# their product, a second two-dimensional blast and a second subprocess.
+@tier :gate @testset "A restart at another thread count is the uninterrupted run" begin
+    # Guards a continuation that depends on the thread count — a load placed
+    # differently, a schedule rebuilt in another order — which no in-process
+    # test can see. The subprocess restarts from this process's file, and
+    # its digest must be this process's uninterrupted run's, character for
+    # character.
+    ref = restart_run()
+    prefix = joinpath(mktempdir(), "sedov")
+    r = restart_run(; checkpoint_path_prefix=prefix, checkpoint_every_chunks=4,
+                    checkpoint_sync_to_disk=false)
+    # Writing a checkpoint changes nothing about the run that writes it.
+    @test restart_lines(r) == restart_lines(ref)
+    # Chunks 4 and 8, the last on a chunk boundary; the subprocess continues
+    # from the first.
+    @test length(r.checkpoints_written) == 2
+    file = first(r.checkpoints_written)
+    # The other thread count is sized by the core budget, not by the
+    # machine: this process only waits while the subprocess runs, so the
+    # subprocess may keep the budget busy, up to four threads
+    # (`SPAWNING_CORES` in `test_groups.jl`), and at least two.
+    other = Threads.nthreads() == 1 ? clamp(core_budget(), 2, 4) : 1
+    script = joinpath(@__DIR__, "restart_workload.jl")
+    project = Base.active_project()
+    out = read(`$(Base.julia_cmd()) --threads=$other --project=$project $script $file`,
+               String)
+    lines = split(chomp(out), '\n')
+    @test lines == restart_lines(ref)
+    for (a, b) in zip(lines, restart_lines(ref))
+        a == b || @info "restart differs at $other thread(s)" subprocess = a here = b
     end
 end
