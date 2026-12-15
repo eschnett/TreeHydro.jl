@@ -1082,8 +1082,10 @@ Symmetry, was test code that had only ever run on the CPU:
   test.
 
 The bounds became `TreeAMR = "0.4"` and `KernelAbstractions = "0.10"` in
-every environment, with `[sources]` entries naming TreeAMR's branch and
-TreeIOHDF5's port until both are registered (`CODE.md`, "File layout").
+every environment. The branch was tested against TreeAMR's pull request
+and TreeIOHDF5's port through `[sources]` entries, which came out once
+TreeAMR 0.4.0 and TreeIOHDF5 0.2.13 were registered; TreeHydro 0.1.2 is
+the release.
 
 ## Testing and CI
 

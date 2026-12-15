@@ -3068,11 +3068,8 @@ compiles every callback as device code (see [Running on a
 device](#running-on-a-device)); `KernelAbstractions = "0.10"` with it;
 `IMEXRungeKutta = "1.3"` — the first release that runs `Float32x2`, see
 [Step 12](#step-12--precision) — and `TreeIOHDF5 = "0.2"`, TreeAMR's
-checkpoint functions, also from the General registry (a release that
-accepts TreeAMR 0.4, which the resolver finds). **(open)** Until TreeAMR
-0.4.0 and that TreeIOHDF5 are registered, `Project.toml`,
-`test/Project.toml`, `bin/` and `showcase/` name their branches in
-`[sources]`; the entries go when the releases exist.
+checkpoint functions, also from the General registry (0.2.13 is the first
+that accepts TreeAMR 0.4, and the resolver finds it).
 IMEXRungeKutta is not registered and is located by a `[sources]` entry
 pinning its `main` — the only pin in the package environment — and a
 path-tracked dependency's `[sources]` is honoured, so `bin/` and the

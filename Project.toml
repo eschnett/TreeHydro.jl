@@ -1,6 +1,6 @@
 name = "TreeHydro"
 uuid = "18f621c7-d3c4-4697-8f68-54143cdddff7"
-version = "0.1.1"
+version = "0.1.2"
 authors = ["Erik Schnetter <schnetter@gmail.com>"]
 
 [deps]
@@ -12,12 +12,8 @@ TreeIOHDF5 = "49af10b2-b28a-4989-bafa-527ac30d3246"
 # IMEXRungeKutta is not in the General registry, so a clean clone finds it
 # here (1.3 is the first to run `Float32x2`, which step 12 tests). TreeAMR
 # and TreeIOHDF5 are registered and need no entry (TreeAMR 0.2 is the
-# release without the checkpoints, which TreeIOHDF5 holds since) — except
-# while TreeAMR 0.4.0 and the TreeIOHDF5 release that accepts it are
-# unregistered: the two entries below go when they are.
+# release without the checkpoints, which TreeIOHDF5 holds since).
 [sources]
-TreeAMR = {url = "https://github.com/eschnett/TreeAMR.jl", rev = "eschnett-claude/amdgpu-kernel-abstractions-conflict-e9f786"}
-TreeIOHDF5 = {url = "https://github.com/eschnett/TreeIOHDF5.jl", rev = "eschnett-claude/treeamr-0-4-61963f"}
 IMEXRungeKutta = {rev = "main", url = "https://github.com/eschnett/IMEXRungeKutta.jl"}
 
 [compat]
