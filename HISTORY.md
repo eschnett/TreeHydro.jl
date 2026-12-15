@@ -55,6 +55,7 @@ steps](#milestones-and-steps).
   - [The 1.11 floor again (2026-09-25)](#the-111-floor-again-2026-09-25)
   - [The 1.13 floor (2026-10-16)](#the-113-floor-2026-10-16)
   - [IMEXRungeKutta and TreeAMR 0.1.3](#imexrungekutta-and-treeamr-013)
+  - [TreeAMR 0.4 and KernelAbstractions 0.10 (2026-12-15)](#treeamr-04-and-kernelabstractions-010-2026-12-15)
 - [Testing and CI](#testing-and-ci)
   - [Suite timings](#suite-timings)
   - [Precompiled code and mixed runners](#precompiled-code-and-mixed-runners)
@@ -1055,6 +1056,34 @@ assert at one thread. Whole suite, back to back on a quiet machine:
 thread after step 11. The share of that owed to the two kernel fixes of
 step 14 rather than to the integrator was not separated; the
 thread-identity subprocess costs twenty seconds of the four-thread run.
+
+### TreeAMR 0.4 and KernelAbstractions 0.10 (2026-12-15)
+
+TreeAMR 0.4.0 moved to KernelAbstractions 0.10, whose CPU backend is PoCL:
+every function TreeAMR calls in a kernel now compiles as device code on
+the CPU as well. No TreeAMR name, argument or keyword changed, and nothing
+in `src/` needed changing — the package's own callbacks already captured
+`isbits` only, because they had run on Metal and CUDA since step 14. What
+failed, in a gate-tier run of the suite against TreeAMR's branch on
+Symmetry, was test code that had only ever run on the CPU:
+
+- **Five testsets of `test/refinement_tests.jl`** wrote their initial data
+  as local closures over the testset's `T = Float64` (`one(T)`, `T(1 //
+  2)`), which captures a `Type` and is refused with "passing non-bitstype
+  argument". They now take the numbers first and capture those; the
+  `@info` lines they print (the atmosphere's τ, the Sod and McNally ramp
+  calibration tables) are unchanged to the printed digits, the ramp's
+  `exp` now coming from PoCL's library.
+- **`test/stepping_tests.jl`'s ownership check** ran a `map_blocks!`
+  kernel that wrote `Threads.threadid()` per block, which device code
+  cannot call. It now checks that partition range `c` holds the blocks of
+  chunk `c` of `TreeAMR.threadchunks`, as TreeAMR's own `imex_tests.jl`
+  does since the same move; where a launch runs is TreeAMR's claim to
+  test.
+
+The bounds became `TreeAMR = "0.4"` and `KernelAbstractions = "0.10"` in
+every environment, with `[sources]` entries naming TreeAMR's branch and
+TreeIOHDF5's port until both are registered (`CODE.md`, "File layout").
 
 ## Testing and CI
 

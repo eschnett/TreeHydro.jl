@@ -17,9 +17,12 @@ TreeIOHDF5 = "49af10b2-b28a-4989-bafa-527ac30d3246"
 
 [compat]
 HDF5 = "0.17"
-TreeAMR = "0.3.3"
+KernelAbstractions = "0.10"
+TreeAMR = "0.4"
 TreeIOHDF5 = "0.2"
 julia = "1.13"
 
 [sources]
 TreeHydro = {path = ".."}
+TreeAMR = {url = "https://github.com/eschnett/TreeAMR.jl", rev = "eschnett-claude/amdgpu-kernel-abstractions-conflict-e9f786"}
+TreeIOHDF5 = {url = "https://github.com/eschnett/TreeIOHDF5.jl", rev = "eschnett-claude/treeamr-0-4-61963f"}

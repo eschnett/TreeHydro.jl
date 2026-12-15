@@ -175,8 +175,9 @@ end
     eos = IdealGas(T(7 // 5))
     r₀, p_in, p_amb = T(1 // 5), T(10), T(1 // 10)
     centre = ntuple(_ -> T(1 // 2), D)
-    tophat(x) = (one(T), ntuple(_ -> zero(T), D)...,
-                 sqrt(sum(ntuple(d -> (x[d] - centre[d])^2, D))) < r₀ ? p_in : p_amb)
+    # Runs in a kernel: it captures numbers only, never `T` or `D`.
+    tophat(x) = (one(r₀), map(zero, x)...,
+                 sqrt(sum(map((xd, cd) -> (xd - cd)^2, x, centre))) < r₀ ? p_in : p_amb)
 
     forest = Forest(ntuple(_ -> roots, D); N=N, periodic=ntuple(_ -> true, D),
                     extents=ntuple(_ -> (zero(T), one(T)), D))
@@ -215,7 +216,10 @@ end
     h = one(T) / (roots * N)
     forest() = Forest((roots,); N=N, periodic=(true,),
                       extents=((zero(T), one(T)),))
-    left(x) = x[1] < T(1 // 2)
+    # The initial data runs in a kernel: it captures numbers only, never
+    # `T`.
+    half, two, o, z = T(1 // 2), T(2), one(T), zero(T)
+    left(x) = x[1] < half
     # The box is periodic, so a step at x = 1/2 has a partner at the wrap:
     # **four** cells straddle a jump, two at each of the two of them.
     atjump(c) = min(abs(c.x[1] - T(1 // 2)), c.x[1], one(T) - c.x[1]) ≈ h / 2
@@ -224,7 +228,7 @@ end
     # wave's discontinuous limit and the Kelvin–Helmholtz shear layer's
     # density signature, and the pressure is flat across it by definition.
     contact = primed_problem(Val(D), forest(),
-                             x -> (left(x) ? T(2) : T(1), zero(T), one(T));
+                             x -> (left(x) ? two : o, z, o);
                              eos=eos, floors=quiet_floors())
     cscales = indicator_scales(contact.p.P)
     ctable = tau_table(contact.p)
@@ -238,8 +242,9 @@ end
     # states, so `con2prim` returns the same ρ everywhere and the density
     # indicator is exactly zero. This is the shock's and the rarefaction's
     # signature, and the half a density criterion misses.
+    tenth = T(1 // 10)
     jump = primed_problem(Val(D), forest(),
-                          x -> (one(T), zero(T), left(x) ? one(T) : T(1 // 10));
+                          x -> (o, z, left(x) ? o : tenth);
                           eos=eos, floors=quiet_floors())
     jscales = indicator_scales(jump.p.P)
     jtable = tau_table(jump.p)
@@ -268,10 +273,12 @@ end
     # global references — and the rest alternates between the atmosphere
     # and twice it, cell by cell. The alternation is written as a function
     # of position so that the ghost cells agree with the owned ones.
-    noisy(x) = isodd(floor(Int, x[1] / h)) ? T(2) : one(T)
+    # Both run in a kernel: they capture numbers only, never `T`.
+    two, o, z, quarter = T(2), one(T), zero(T), T(1 // 4)
+    noisy(x) = isodd(floor(Int, x[1] / h)) ? two : o
     function state(x)
-        x[1] < T(1 // 4) && return (one(T), zero(T), one(T))
-        return (atm * noisy(x), zero(T), atm * noisy(x))
+        x[1] < quarter && return (o, z, o)
+        return (atm * noisy(x), z, atm * noisy(x))
     end
 
     forest = Forest((roots,); N=N, periodic=(true,),
@@ -310,9 +317,12 @@ end
     forest = Forest((1,); N=N, periodic=(true,), extents=((zero(T), one(T)),))
     # Cells 5 … 10 of 16 hold the deposit; cells 4 and 11 are the ambient
     # ones next to it.
-    inside(x) = T(4 // 16) < x[1] < T(10 // 16)
-    r = primed_problem(Val(1), forest, x -> (one(T), zero(T),
-                                             inside(x) ? T(10) : T(1 // 10));
+    # The initial data runs in a kernel: it captures numbers only, never
+    # `T`.
+    lo, hi = T(4 // 16), T(10 // 16)
+    o, z, p_in, p_amb = one(T), zero(T), T(10), T(1 // 10)
+    inside(x) = lo < x[1] < hi
+    r = primed_problem(Val(1), forest, x -> (o, z, inside(x) ? p_in : p_amb);
                        eos=eos, floors=quiet_floors())
 
     fired = [c.i[1] for c in tau_table(r.p) if c.τ > T(COARSEN_TOL)]
@@ -486,13 +496,15 @@ end
     # statement about initial data and the mesh, not about the scheme.
     ρ₁, ρ₂, Lr = one(T), T(2), T(1 // 40)
     ρm = (ρ₁ - ρ₂) / 2
+    # Runs in a kernel: it captures numbers only, never `T`.
+    y₁, y₂, y₃, p₀ = T(1 // 4), T(1 // 2), T(3 // 4), T(5 // 2)
     function ramp(x)
         y = x[1]
-        ρ = y < T(1 // 4) ? ρ₁ - ρm * exp((y - T(1 // 4)) / Lr) :
-            y < T(1 // 2) ? ρ₂ + ρm * exp((T(1 // 4) - y) / Lr) :
-            y < T(3 // 4) ? ρ₂ + ρm * exp((y - T(3 // 4)) / Lr) :
-            ρ₁ - ρm * exp((T(3 // 4) - y) / Lr)
-        return (ρ, zero(T), T(5 // 2))
+        ρ = y < y₁ ? ρ₁ - ρm * exp((y - y₁) / Lr) :
+            y < y₂ ? ρ₂ + ρm * exp((y₁ - y) / Lr) :
+            y < y₃ ? ρ₂ + ρm * exp((y - y₃) / Lr) :
+            ρ₁ - ρm * exp((y₃ - y) / Lr)
+        return (ρ, zero(y), p₀)
     end
     eos = IdealGas(T(5 // 3))
     rampτ = map(Ns) do N
