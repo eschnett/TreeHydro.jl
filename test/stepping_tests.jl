@@ -10,16 +10,9 @@
 # the path a device state takes — and that the scratch `evolve!` hands from
 # one chunk to the next changes no bit.
 
-using KernelAbstractions: @kernel, @index
-
 # IMEXRungeKutta through the package's own binding: it is a dependency of
 # the package and not of the test environment.
 const IRK = TreeHydro.IRK
-
-@kernel function stepping_owner_kernel!(tid)
-    I = @index(Global, NTuple)
-    tid[I[end]] = Threads.threadid()
-end
 
 # A two-level entropy wave: smooth, floors nowhere, and has coarse-fine
 # faces, so the fixup is on the path.
@@ -60,12 +53,16 @@ end
         L = s.U.forest.N^D * s.U.nvars
         @test all(r -> isempty(r) || (first(r) - 1) % L == 0 && length(r) % L == 0,
                   part)
-        tid = zeros(Int, nblocks(s.U))
-        map_blocks!(stepping_owner_kernel!, s.U, tid)
-        offset = Threads.threadpoolsize(:interactive)
+        # `map_blocks!` runs chunk `c` of `threadchunks` on default-pool
+        # thread `c` (TreeAMR's own tests check its launches; a kernel
+        # cannot name its thread, being device code), and IMEXRungeKutta
+        # places range `c` on that thread too: so range `c` must hold the
+        # blocks of chunk `c`. One thread runs everything on the calling
+        # task.
+        chunks = TreeAMR.threadchunks(nblocks(s.U))
         if Threads.nthreads() > 1
             for (c, r) in enumerate(part), b in unique(cld.(r, L))
-                @test tid[b] == offset + c
+                @test b in chunks[c]
             end
         end
         # A device state takes the broadcast path, which a partition would

@@ -1201,7 +1201,7 @@ a coarse-fine face, at a mirror and across the periodic wrap alike. So:
 every chunk of the tracked Kelvin–Helmholtz half box — two mirrors, the
 periodic wrap, a two-level mesh regridded every chunk: TreeAMR's
 `isunified`, which unifies the shared planes in place, compares with zero
-tolerance and restores them, and is why the compat bound is 0.3.3. The
+tolerance and restores them, and is in every TreeAMR from 0.3.3 on. The
 test guards the premise rather than the arithmetic: a set with shared
 points added to the state, or a `unify!` that writes a cell-centered set,
 fails there first.
@@ -2649,7 +2649,23 @@ Also inherited: `backend` is a keyword beside `T` on every driver; the
 spacings are uploaded once per `HydroProblem` with a copied
 `to_backend`; every closure captures `isbits` only — the EOS struct, the
 floors, tuples of thresholds, never a `Type` or a `Vector`; the viewer
-takes a `hostcopy`. The two new device-side pieces are the `con2prim`
+takes a `hostcopy`.
+
+**The CPU is a device too.** From TreeAMR 0.4, on KernelAbstractions 0.10,
+the CPU backend is PoCL: every function TreeAMR calls inside a kernel —
+initial data and boundary callbacks, the `mesh_mapreduce` and
+`block_mapreduce` maps, the `firing_boxes` criterion, a `map_blocks!`
+kernel — compiles as device code on the CPU as well (TreeAMR's
+`docs/src/migration04.md`). So the rule above is checked by every run and
+not only by a device's: a closure capturing a `Type`, a `Symbol` or an
+array is refused with "passing non-bitstype argument" on a laptop, a
+reduction over a range (`sum(f, 1:D)`) is refused as recursion, and a
+kernel cannot call `Threads.threadid()`. A test that writes its initial
+data as a closure takes the numbers it needs first (`o, z = one(T),
+zero(T)`, then `x -> (o, z, …)`), since `T = Float64` in a testset is a
+local variable the closure would capture. The math library inside a
+kernel is the device's on the CPU too, so a `sin` or `exp` computed in a
+kernel and on the host agree to rounding, not bit for bit. The two new device-side pieces are the `con2prim`
 pass over the stored extent, which `map_blocks!(…; stored = true)`
 launches, and the atmosphere reset, a pointwise kernel over the stage
 vector the integrator hands the limiter hook — a device array when the
@@ -3046,13 +3062,14 @@ is a dependency of `bin/Project.toml` at all, and why a scratch environment
 that runs the benchmark must add it by name.
 
 `Project.toml` depends on `TreeAMR`, `KernelAbstractions`,
-`IMEXRungeKutta` and `TreeIOHDF5`: `TreeAMR = "0.3.3"` — here, in `bin/`
-and in `showcase/` — the first release with `isunified` (see [Every stored
-state is unified](#every-stored-state-is-unified)), `KernelAbstractions =
-"0.9.42"`, `IMEXRungeKutta = "1.3"` — the first release that runs
-`Float32x2`, see [Step 12](#step-12--precision) — and `TreeIOHDF5 =
-"0.2"`, TreeAMR's checkpoint functions, also from the General registry
-(0.2.2 is the first that accepts TreeAMR 0.3.3, and the resolver finds it).
+`IMEXRungeKutta` and `TreeIOHDF5`: `TreeAMR = "0.4"` — here, in `test/`,
+`bin/` and `showcase/` — the release on KernelAbstractions 0.10, whose CPU
+compiles every callback as device code (see [Running on a
+device](#running-on-a-device)); `KernelAbstractions = "0.10"` with it;
+`IMEXRungeKutta = "1.3"` — the first release that runs `Float32x2`, see
+[Step 12](#step-12--precision) — and `TreeIOHDF5 = "0.2"`, TreeAMR's
+checkpoint functions, also from the General registry (0.2.13 is the first
+that accepts TreeAMR 0.4, and the resolver finds it).
 IMEXRungeKutta is not registered and is located by a `[sources]` entry
 pinning its `main` — the only pin in the package environment — and a
 path-tracked dependency's `[sources]` is honoured, so `bin/` and the
@@ -3086,8 +3103,8 @@ enough to need a tier of its own. The tier variable is
 `TREEHYDRO_TEST_TIER`. The tiers, the core budget (`TREE_TEST_CORES`,
 three unless set), the machine-wide test lock and the layout of the files
 over processes are TreeAMR's shared test code, `test/shared/TreeTests.jl`,
-which `test/runtests.jl` includes from the TreeAMR it tests against (from
-TreeAMR 0.3.4, the bound `test/Project.toml` sets). `test/test_groups.jl`
+which `test/runtests.jl` includes from the TreeAMR it tests against
+(every TreeAMR from 0.3.4 on ships it). `test/test_groups.jl`
 lists every file with its weight and whether it spawns. Every physics
 claim in "Measured results" comes from a test that runs in the gate tier,
 and every claim has an instance in the quick tier; the exceptions are the
@@ -4613,9 +4630,10 @@ error) are the ones `CODE.md` would allow one if upstream's fold changed,
 and it has not.
 
 `test/stepping_tests.jl` adds the two claims the digests cannot see: that
-`state_partition` is TreeAMR's ownership — a kernel writing
-`Threads.threadid()` per block through `map_blocks!` finds block `b` on
-thread `offset + c` for every block in partition range `c` — and that the
+`state_partition` is TreeAMR's ownership — every block in partition range
+`c` is in chunk `c` of `TreeAMR.threadchunks`, the chunk `map_blocks!`
+runs on default-pool thread `c` (a kernel cannot name its thread, being
+device code; TreeAMR's own tests check where its launches run) — and that the
 by-owner and broadcast paths are bitwise the same on a two-level wave and
 on a vacuum box where both hooks fire in every step. A partition that
 covered the state but gave a block's entries to the wrong thread would

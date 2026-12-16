@@ -426,8 +426,10 @@ Each rule is explained in `CODE.md`, in the section named after it.
 - **A decimal literal in a `T` expression is a leak.** `T(7//5)`, not
   `1.4`; `T(1//2)`, not `0.5` ("Precision").
 - **A callback must capture no `Type` and no host array**; write
-  `oftype(x[1], 2)` rather than closing over `T` ("Running on a device",
-  "Precision").
+  `oftype(x[1], 2)` rather than closing over `T`. Since TreeAMR 0.4 the
+  CPU compiles every callback as device code, so a test closure over a
+  testset's `T = Float64` fails on a laptop too, and no kernel may call
+  `Threads.threadid()` ("Running on a device", "Precision").
 - **Never thread anything a TreeAMR callback can reach**, and never
   accumulate into shared state in a loop of your own; a new block-shaped
   launch goes through `TreeAMR.launch_by_owner!` and a new host loop over
