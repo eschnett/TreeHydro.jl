@@ -243,10 +243,10 @@ your own with the device package in it (neither this package nor TreeAMR
 depends on one), and so do the device tests, which are opt-in:
 
 ```bash
-julia --project=/tmp/thgpu -e 'using Pkg; Pkg.develop(path="."); Pkg.add(["Metal", "KernelAbstractions", "TreeAMR", "TreeIOHDF5", "MultiFloats"])'
+julia --project=/tmp/thgpu -e 'using Pkg; Pkg.develop(path="."); Pkg.add(["Metal", "KernelAbstractions", "TreeAMR", "HDF5", "MultiFloats"])'
 ```
 
-(`TreeIOHDF5` for `test/checkpoint_tests.jl`; the device file alone does
+(`HDF5` for `test/checkpoint_tests.jl`; the device file alone does
 not need it.) Never add a device package to `test/Project.toml`. The device
 file alone, which is what a device change needs and the local run's second
 half — about 70 s on Metal in the quick tier and 2 m 20 in the gate tier
@@ -490,8 +490,10 @@ Each rule is explained in `CODE.md`, in the section named after it.
   first, through the same function**, `regrid_chunk!`: do not inline it
   back into the loop, or give the restart a regrid of its own, and do not
   add anything to the loop's regrid outside it ("Checkpoint and restart").
-- **The checkpoints are TreeIOHDF5's, a hard dependency**: do not add HDF5
-  to `[deps]` ("Checkpoint and restart").
+- **The checkpoints are TreeAMR's, and HDF5 is a hard dependency only to
+  load them**: `using HDF5` loads the extension that implements them, so do
+  not remove it as unused, and do not call HDF5 from `src/` ("Checkpoint
+  and restart").
 - **Every parameter that decides a number goes in the recipe, and every
   accumulator in the run state**; a new returned field goes in
   `CKPT_FIELDS` too, and moving a parameter between the recipe and the

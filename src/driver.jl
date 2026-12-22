@@ -552,10 +552,9 @@ or serially.
 ## Checkpoint and restart
 
 *(Added 2026-09-29, on TreeAMR 0.1.4.)* A run writes checkpoints and
-restarts from one through `save_checkpoint` and `load_checkpoint` from
-TreeIOHDF5, TreeAMR's checkpoint package and a dependency of this one (they
-were TreeAMR's HDF5 extension before TreeAMR 0.2). See "Checkpoint and
-restart" in `CODE.md`.
+restarts from one through TreeAMR's `save_checkpoint` and
+`load_checkpoint`, whose HDF5 extension this package loads. See "Checkpoint
+and restart" in `CODE.md`.
 
 A checkpoint is written at a chunk boundary, where the integrator holds
 nothing but `(t, u)`, after the observer and **before the regrid** (amended
@@ -587,14 +586,14 @@ since a longer run would have regridded there; elsewhere it writes nothing.
   others is deleted, **including files an earlier job left behind**, together
   with the part files TreeAMR writes beside a distributed checkpoint; rank 0
   alone deletes.
-- `checkpoint_hdf5_filters` — passed to TreeIOHDF5; none is its recommendation,
+- `checkpoint_hdf5_filters` — passed to TreeAMR; none is its recommendation,
   and `(HDF5.Filters.Shuffle(), ZstdFilter(1))` (from H5Zzstd) the one
   filter it names when size matters: 6× on TreeAMR's atmosphere-dominated
   blast, 1.58× on this package's `D = 3` blast at twenty times the save
   time (measured in `CODE.md`, "Checkpoint and restart, measured").
-- `checkpoint_sync_to_disk` — TreeIOHDF5's `sync`: flush the file to stable
+- `checkpoint_sync_to_disk` — TreeAMR's `sync`: flush the file to stable
   storage before it replaces the previous one. The tests turn it off.
-- `checkpoint_io` — TreeIOHDF5's `io`, how a distributed checkpoint's ranks are
+- `checkpoint_io` — TreeAMR's `io`, how a distributed checkpoint's ranks are
   grouped into I/O processes, each writing one part file beside the index:
   `:node`, the default, one per node; `:all`, one per rank, which TreeAMR
   measured faster on the cluster; or a number. Serially it means nothing.

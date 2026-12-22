@@ -150,10 +150,9 @@ the top of [HISTORY.md](HISTORY.md#milestones-and-steps).
 - **Not a production code.** `evolve!` writes checkpoints and restarts
   from them, through TreeAMR's `save_checkpoint` and `load_checkpoint`, so
   that the long device runs TreeAMR's M9a names can outlast a queue's day.
-  Those two functions are TreeIOHDF5's since TreeAMR 0.2, and TreeIOHDF5 is
-  a dependency of this package. It is still not a production code in the
-  other two senses — no unit system, and output only for the viewers. See
-  [Checkpoint and restart](#checkpoint-and-restart).
+  It is still not a production code in the other two senses — no unit
+  system, and output only for the viewers. See [Checkpoint and
+  restart](#checkpoint-and-restart).
 - **Dirichlet physical boundaries, and reflecting faces.** Dirichlet
   boundaries are what the device-capable `CellBoundary` hook can express,
   and — set to the initial state — they are exact for a shock tube or a
@@ -2353,16 +2352,15 @@ provenance and the refusals of a file a version cannot read. That is the
 `src/checkpoint.jl`: when to write, the run state, the refusal of a restart
 with other parameters, and the files' names and rotation.
 
-**The checkpoint functions are TreeIOHDF5's, a dependency of this
-package.** TreeAMR 0.2 moved `save_checkpoint`, `load_checkpoint`,
-`write_plain`, `read_plain` and `checkpoint_environment`, and its HDF5
-extension with them, into the companion package TreeIOHDF5 — the same
-signatures and the same file format — which is unregistered and located by a
-`[sources]` entry in `Project.toml`, and in `test/Project.toml` for the
-tests that call `load_checkpoint` and `save_checkpoint` directly. This
+**The checkpoint functions are TreeAMR's, and HDF5 is a dependency of this
+package only to load them.** TreeAMR exports `save_checkpoint` and
+`load_checkpoint`, and implements them in its HDF5 extension, which loads
+with `using HDF5`; without it each throws. `TreeHydro.jl` loads HDF5, so a
+caller need not, and `evolve!` has nothing to refuse for want of it. This
 package calls nothing but those exported functions with the plain-data
 `data =` form — never the do-block, never an HDF5 type — so it names no
-HDF5 type itself, and HDF5 is not in its `[deps]`.
+HDF5 type itself. How the functions moved out of TreeAMR and back is in
+[HISTORY.md](HISTORY.md#checkpoint-and-restart).
 `evolve!` checks every checkpoint keyword **before the initial-data
 cycle**, so a job script that names a directory that does not exist fails in
 a second and not at the first write hours in.
@@ -2421,7 +2419,7 @@ refuse a MultiFloat scalar. So `plain_reals` stores a native float as
 itself and any other `isbits` real made of one native float throughout,
 with no padding, as the matrix of its limbs `(nlimbs, n)` — the rule
 TreeAMR applies to a field set's element type, restated because that
-function is internal to TreeIOHDF5 — and a scalar as a one-element vector.
+function is internal to TreeAMR — and a scalar as a one-element vector.
 
 **The recipe and the criterion, and the two things a restart may change.**
 A restart is called with the same case and keywords as the run it
@@ -2884,7 +2882,7 @@ one in a sum line of the two-rank file — fails both.
 | `src/stepping.jl` | the integrator: `state_partition`, `hydro_integrator` (IMEXRungeKutta's `SSPRK33` by block owner, the reset in both hooks), `hydro_solve!` |
 | `src/refinement.jl` | the Löhner indicator on primitives, `hydro_flags`, `refinement_buffer` |
 | `src/driver.jl` | `HydroCase`, `evolve!` — the one loop — `uniform_run`, and its diagnostics: `check_cfl`, `tracked_share`, `reduce_to_grid`, `l1_difference` |
-| `src/checkpoint.jl` | what `evolve!` writes and reads through TreeIOHDF5's `save_checkpoint` and `load_checkpoint`: the recipe and its check, the criterion a restart may change and its report, the run state, the exact encoding of reals (`plain_reals`), the file names, `latest_checkpoint` and the rotation |
+| `src/checkpoint.jl` | what `evolve!` writes and reads through TreeAMR's `save_checkpoint` and `load_checkpoint`: the recipe and its check, the criterion a restart may change and its report, the run state, the exact encoding of reals (`plain_reals`), the file names, `latest_checkpoint` and the rotation |
 | `src/exact_riemann.jl` | Toro's exact Riemann solver, host `Float64`, the shock-tube reference |
 | `src/sedov_reference.jl` | the similarity law `ξ₀`, its exponent, the energy integral's quadrature and the parametric profile, host `Float64` |
 | `src/entropywave.jl`, `src/sod.jl`, `src/sedov.jl`, `src/kelvinhelmholtz.jl` | the four cases: initial data, parameters, references, per-case diagnostics |
@@ -3039,10 +3037,10 @@ File by file, with the names to grep for:
   `symmetry_cpu.sh` and `symmetry_gpu.sh`.
 - `showcase/`: the Kelvin–Helmholtz zoom movie, in an
   environment of its own like `bin/`'s (`Project.toml` with CairoMakie and
-  HDF5 for the frame files, TreeIOHDF5 for the checkpoints, and
-  a `[sources]` entry for TreeHydro). `kh_zoom.jl` (the
-  configuration, `Geometry`, `Schedule`, `camera_centre`, `fold`, the
-  interval folds and `block_cap` — pure, shared by both scripts),
+  HDF5 for the frame files and TreeAMR's checkpoints, and a `[sources]`
+  entry for TreeHydro). `kh_zoom.jl` (the configuration, `Geometry`,
+  `Schedule`, `camera_centre`, `fold`, the interval folds and `block_cap` —
+  pure, shared by both scripts),
   `simulate.jl` (the zoom-window loop, `evolve!`'s order from TreeHydro's
   pieces, one HDF5 frame file per movie frame, a checkpoint per new level),
   `render.jl` (the movie from the frame files, CairoMakie, no mesh),
@@ -3062,27 +3060,27 @@ is a dependency of `bin/Project.toml` at all, and why a scratch environment
 that runs the benchmark must add it by name.
 
 `Project.toml` depends on `TreeAMR`, `KernelAbstractions`,
-`IMEXRungeKutta` and `TreeIOHDF5`: `TreeAMR = "0.4"` — here, in `test/`,
-`bin/` and `showcase/` — the release on KernelAbstractions 0.10, whose CPU
-compiles every callback as device code (see [Running on a
-device](#running-on-a-device)); `KernelAbstractions = "0.10"` with it;
+`IMEXRungeKutta` and `HDF5`: `TreeAMR = "0.4.2"` — here, in `test/`,
+`bin/` and `showcase/` — the first 0.4 release with the checkpoint
+functions, and one on KernelAbstractions 0.10, whose CPU compiles every
+callback as device code (see [Running on a device](#running-on-a-device));
+`KernelAbstractions = "0.10"` with it;
 `IMEXRungeKutta = "1.3"` — the first release that runs `Float32x2`, see
-[Step 12](#step-12--precision) — and `TreeIOHDF5 = "0.2"`, TreeAMR's
-checkpoint functions, also from the General registry (0.2.13 is the first
-that accepts TreeAMR 0.4, and the resolver finds it).
+[Step 12](#step-12--precision) — and `HDF5 = "0.17"`, which loads
+TreeAMR's checkpoint extension.
 IMEXRungeKutta is not registered and is located by a `[sources]` entry
 pinning its `main` — the only pin in the package environment — and a
 path-tracked dependency's `[sources]` is honoured, so `bin/` and the
 scratch environments of the device and Symmetry runs find it through this
 package without an entry of their own. `julia = "1.13"` in `Project.toml`,
 `bin/` and `showcase/`, the floor of all the Tree* packages (why: [The 1.13
-floor](HISTORY.md#the-113-floor-2026-10-16)). **No HDF5 of its own**: the
-package names no HDF5 type. `test/Project.toml` adds `MultiFloats`,
-`Random`, `TreeIOHDF5` (for the testsets that call `load_checkpoint`
-directly) and `MPI = "0.20"`, which
-loads TreeAMR's MPI extension — **no MPI in `[deps]`**: the caller loads
-it. `bin/` adds `CairoMakie` and `SixelTerm` in its own environment, and
-`showcase/` adds TreeIOHDF5 beside the HDF5 its frame files need.
+floor](HISTORY.md#the-113-floor-2026-10-16)). **HDF5 only for the
+extension**: the package names no HDF5 type (see [Checkpoint and
+restart](#checkpoint-and-restart)). `test/Project.toml` adds `MultiFloats`,
+`Random`, `HDF5` (for the testsets that call `load_checkpoint` directly)
+and `MPI = "0.20"`, which loads TreeAMR's MPI extension — **no MPI in
+`[deps]`**: the caller loads it. `bin/` adds `CairoMakie` and `SixelTerm` in its own environment, and
+`showcase/` lists HDF5 itself, for its frame files.
 `bin/Project.toml` keeps a `[sources]` entry for *this* package, which is
 unregistered, and `bin/` has its own `Manifest.toml` (gitignored, like the
 root's), so `Pkg.update("TreeAMR")` at the root does not touch it: the

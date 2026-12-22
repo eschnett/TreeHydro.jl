@@ -1,14 +1,13 @@
 # Checkpoint and restart for `evolve!` (added 2026-09-29, on TreeAMR 0.1.4's
 # M9a).
 #
-# Everything about the *file* is upstream: TreeIOHDF5's `save_checkpoint` writes
+# Everything about the *file* is upstream: TreeAMR's `save_checkpoint` writes
 # the forest, the evolved field sets and an application's plain data, and
 # writes them atomically, durably, with element types as limbs where they
 # are not HDF5 natives and with the provenance of the writer; its
 # `load_checkpoint` rebuilds a forest and a field set through their own
-# validating constructors. Both live in TreeIOHDF5, TreeAMR's companion
-# checkpoint package (TreeAMR's own HDF5 extension until TreeAMR 0.2), a
-# dependency of this package; this package never touches an HDF5 type
+# validating constructors. Both live in TreeAMR's HDF5 extension,
+# which this package loads with `using HDF5`; it never touches an HDF5 type
 # itself. That is the "no mesh machinery" rule applied to I/O.
 #
 # What is left for this file is what only the application knows:
@@ -63,14 +62,14 @@ regex_quote(s::AbstractString) = replace(s, r"[\\^$.|?*+()\[\]{}]" => s"\\\0")
 The checkpoint files of `prefix`, as `(iteration, path)` pairs sorted by
 iteration: the files in `prefix`'s directory whose names are exactly
 `"<basename>.it<digits>.h5"`. Nothing else matches — in particular not
-TreeIOHDF5's `"….h5.partial"`, the file a write in progress or a failed one
+TreeAMR's `"….h5.partial"`, the file a write in progress or a failed one
 leaves, not the part files `"….h5.<save id>.<j>.h5"` it writes beside a
 distributed checkpoint (whose index is the file listed), and not another
 prefix that merely starts with this one. A directory that does not exist
 holds no checkpoints.
 
 It reads the directory on the rank that calls it, so over MPI the
-checkpoint directory is one every rank sees the same, as TreeIOHDF5's own
+checkpoint directory is one every rank sees the same, as TreeAMR's own
 checkpoints need it to be.
 """
 function checkpoint_files(prefix::AbstractString)
@@ -160,9 +159,9 @@ const NativeFloat = Union{Float16,Float32,Float64}
 
 # The one native type an `isbits` type is made of throughout, with no
 # padding — `Float32` for MultiFloats' `Float32x2`, an `NTuple{2,Float32}` of
-# limbs — and `nothing` for anything else. TreeIOHDF5 applies the
+# limbs — and `nothing` for anything else. TreeAMR applies the
 # same rule to a field set's element type; it is restated here because that
-# function is internal to TreeIOHDF5, and its `write_plain`, which
+# function is internal to TreeAMR, and its `write_plain`, which
 # the run state goes through, refuses a MultiFloat scalar.
 function limb_type(::Type{T}) where {T}
     T <: Union{NativeFloat,Base.BitInteger} && return T
@@ -243,7 +242,7 @@ end
 # A type's name as a module importing nothing but Base prints it —
 # `Float64`, `MultiFloats.MultiFloat{Float32, 2}` — and not `string(T)`,
 # which qualifies a name or not according to what the writer happened to have
-# imported into `Main`. TreeIOHDF5 names element types the same way,
+# imported into `Main`. TreeAMR names element types the same way,
 # for the same reason.
 module TypeNames end
 type_name(::Type{T}) where {T} = sprint(show, T; context=:module => TypeNames)
@@ -397,7 +396,7 @@ end
 # the speed its first regrid derives the margin from. Every real through
 # `plain_reals`.
 #
-# Every value must be the same on every rank, which TreeIOHDF5's plain data
+# Every value must be the same on every rank, which TreeAMR's plain data
 # require of a distributed checkpoint and refuse otherwise: `reset_hits` is
 # the total over the ranks, which the caller sums (the reset counts per
 # rank; see `ResetAccounting`), and everything else is global already.
@@ -425,14 +424,14 @@ end
 
 One checkpoint: the forest, the conserved state `U` with its state vector
 `u`, and this package's plain data `(; recipe, criterion, run)`, through
-TreeIOHDF5's `save_checkpoint` — atomically, so a failed write leaves the
+TreeAMR's `save_checkpoint` — atomically, so a failed write leaves the
 previous file alone. Only `U` is saved: the primitive set and the fluxes are
 scratch that [`update_primitives!`](@ref) rebuilds from `u`, ghosts
 included — on a restart before its first regrid, as at the start of every
 chunk. `u` and not `U.work`: the state vector is the integrator's, and the
 authoritative copy.
 
-Over a distributed forest it is collective, and `io` is TreeIOHDF5's grouping
+Over a distributed forest it is collective, and `io` is TreeAMR's grouping
 of the ranks into I/O processes, each writing a part file beside the index
 at `path` (TreeAMR's M7); serially it is one file whatever `io` says.
 """
@@ -453,7 +452,7 @@ this package's — another application's, or a format version other than
 $(CHECKPOINT_VERSION) — with the reason. The field set comes back in the type
 it was saved in; whether that is `T` is the recipe's to say, so that the
 refusal names it with the rest (see [`check_recipe`](@ref)). `T` is passed to
-TreeIOHDF5 as the one type it may have to name, which is harmless for a native
+TreeAMR as the one type it may have to name, which is harmless for a native
 float.
 
 `comm` distributes the forest it reads over a communicator, as
@@ -479,7 +478,7 @@ function load_run(path::AbstractString, ::Type{T}; backend=CPU(),
          "Version 1 was written after the regrid at its chunk boundary and " *
          "version 2 before it, so a restart of this version would regrid a " *
          "state that has already been regridded — another run. " : "") *
-        "A file from another TreeHydro is read by that version — TreeIOHDF5's " *
+        "A file from another TreeHydro is read by that version — TreeAMR's " *
         "`checkpoint_environment(path, dir)` writes the environment that wrote " *
         "it. $written"))
     (ck.data isa NamedTuple && haskey(ck.data, :recipe) &&
