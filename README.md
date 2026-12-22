@@ -87,11 +87,9 @@ count and compares their digests character for character. "Testing" in
 ## Checkpoint and restart
 
 **And a run can outlast a job.** `evolve!` writes checkpoints at chunk
-boundaries, before the regrid, and restarts from them through
-`save_checkpoint` and `load_checkpoint` from
-[TreeIOHDF5](https://github.com/eschnett/TreeIOHDF5.jl), TreeAMR's
-checkpoint package and a dependency of this one, regridding first; a restarted run,
-or a chain of them, is the uninterrupted run bit for bit at any thread
+boundaries, before the regrid, and restarts from them through TreeAMR's
+`save_checkpoint` and `load_checkpoint`, regridding first; a restarted
+run, or a chain of them, is the uninterrupted run bit for bit at any thread
 count. A restart may move `t_end` and change the regridding criterion
 (`refine_tol`, `coarsen_tol`, `maxlevel_cap`, `ε`, `ε_g`, `buffer`), which
 its first regrid then uses and which it reports; with any other parameter
@@ -134,7 +132,7 @@ MPI.Init()
 r = evolve!(case, Val(3); …, comm = MPI.COMM_WORLD)
 ```
 
-This needs TreeAMR 0.1.6 or later; the package's compat bound is 0.2.
+This needs TreeAMR 0.1.6 or later; the package's compat bound is 0.4.2.
 
 ## Pictures
 

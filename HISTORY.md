@@ -730,6 +730,13 @@ HDF5 was the caller's to load: the functions had methods only once
 checkpoint keyword without it at the call. A hard dependency has nothing
 left to refuse, and the check and its test went.
 
+**Amended 2026-12-22**, on TreeAMR 0.4.2, whose M26 brought the checkpoint
+functions back as TreeAMR's own exports, in its HDF5 extension: HDF5 took
+TreeIOHDF5's place in `[deps]`, so that a caller still loads nothing, and
+TreeIOHDF5, whose last release (0.2.15) only re-exports TreeAMR's
+functions, went. The files, their names and every other line of the
+package's code stayed as they were.
+
 ## Precision
 
 The `Float32` row of the precision table predicted errors agreeing to ~1%,
@@ -1086,6 +1093,13 @@ every environment. The branch was tested against TreeAMR's pull request
 and TreeIOHDF5's port through `[sources]` entries, which came out once
 TreeAMR 0.4.0 and TreeIOHDF5 0.2.13 were registered; TreeHydro 0.1.2 is
 the release.
+
+On 2026-12-22 the bound rose to `TreeAMR = "0.4.2"` in every environment,
+the release that has the checkpoint functions itself, and `HDF5 = "0.17"`
+replaced TreeIOHDF5 in `[deps]` and in `test/` (see [Checkpoint and
+restart](#checkpoint-and-restart)). `showcase/symmetry_showcase.sh`'s
+scratch environment had never added TreeIOHDF5, which `simulate.jl` loaded
+from 2026-10-09 on; it already adds the HDF5 that `simulate.jl` needs now.
 
 ## Testing and CI
 

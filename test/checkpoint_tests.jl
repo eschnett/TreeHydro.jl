@@ -34,9 +34,9 @@
 # Every comparison is `==` or `isequal`, never `≈`: roundoff-level agreement
 # is what a restart that replayed something differently would give.
 
-# `save_checkpoint` and `load_checkpoint`, which some testsets below call
-# directly; `evolve!` reaches them through the package.
-using TreeIOHDF5
+# For TreeAMR's `save_checkpoint` and `load_checkpoint`, which some testsets
+# below call directly; `evolve!` reaches them through the package.
+using HDF5
 using MultiFloats: Float32x2
 
 include("restart_workload.jl")
