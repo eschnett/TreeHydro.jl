@@ -571,8 +571,8 @@ Match TreeAMR's, since the three packages are read together:
   for its rules: a pull request and a push to `main` run the quick tier on
   Linux at Julia 1.13, bounds checks forced, in two jobs (`--plain`, the
   files that start no subprocess, and `--subprocesses`, the two that
-  do). The schedule — daily at 06:20 UTC when `main` changed in the last
-  day, and every Monday regardless — runs the gate tier on Linux at one
+  do). The schedule — daily at 18:20 UTC when `main` changed since
+  the last scheduled run, and every Monday regardless — runs the gate tier on Linux at one
   and four threads, macOS (the arm64 reduction claim), coverage (on a
   Linux cell at one thread without forced bounds checks) and the viewers.
   Markdown-only changes and tags run nothing. So **run the local run
