@@ -573,7 +573,7 @@ Match TreeAMR's, since the three packages are read together:
   files that start no subprocess, and `--subprocesses`, the two that
   do). The schedule — daily at 18:20 UTC when `main` changed since
   the last scheduled run, and every Monday regardless — runs the gate tier on Linux at one
-  and four threads, macOS (the arm64 reduction claim), coverage (on a
+  and four threads, coverage (on a
   Linux cell at one thread without forced bounds checks) and the viewers.
   Markdown-only changes and tags run nothing. So **run the local run
   before opening a pull request, and the gate before it is merged**
