@@ -2888,7 +2888,7 @@ one in a sum line of the two-rank file — fails both.
 | `src/entropywave.jl`, `src/sod.jl`, `src/sedov.jl`, `src/kelvinhelmholtz.jl` | the four cases: initial data, parameters, references, per-case diagnostics |
 | `src/benchmark.jl` | `benchmark_phases` (per-phase timings of a step, after TreeWave's) and `benchmark_driver` (a whole tracked blast) |
 | `test/` | one `*_tests.jl` per case holding its unit, structural and physics claims together, plus `reset_tests.jl` for the atmosphere reset (which belongs to no case: its claims are about the floors, the integrator's hooks and the accounting), `stepping_tests.jl` for the integrator, `threading_tests.jl`, `device_tests.jl` and the standalone `thread_workload.jl`; `type_tests.jl` for the precision table; `checkpoint_tests.jl` and the standalone `restart_workload.jl` for checkpoint and restart; `helpers/common.jl`, `test_groups.jl` and `runtests.jl` for the suite's layout; `reflecting_tests.jl` for the parity tables, the Kelvin–Helmholtz half box against the full box, and the unified state; `mpi_tests.jl`, the standalone `mpi_workload.jl` it runs under `mpiexec -n 3` and its launcher `mpi_jobs.jl`, for rank-count independence |
-| `.github/workflows/CI.yml` | the one workflow: the quick tier on pull requests and `main` in two Linux jobs; on a schedule, the gate tier on Linux at one thread and at four, macOS and coverage, and `viewer`, which instantiates `bin/` and renders every figure |
+| `.github/workflows/CI.yml` | the one workflow: the quick tier on pull requests and `main` in two Linux jobs; on a schedule, the gate tier on Linux at one thread and at four, coverage, and `viewer`, which instantiates `bin/` and renders every figure |
 | `jobs/gate.toml`, `jobs/gate-gpu.toml`, `ci/gate.sh` | the gate: the gate tier on a cluster's CPU node (bounds-checked, threaded, the site's MPI) and the device tests on its GPU, submitted and posted as a commit status by TreeAMR's script |
 | `bin/visualize1d.jl` | the shock tube against the exact solution, per block, coloured by level, with `τ` and the conserved totals against time |
 | `bin/visualize2d.jl` | the Kelvin–Helmholtz filmstrip and diagnostics; the Sedov filmstrip and radial scatter (`--case=`); either as a movie (`--movie`) |
@@ -3202,8 +3202,9 @@ and `--subprocesses` run the two halves on their own.
   `Float32` (`TREEHYDRO_TEST_T`), as two processes. `ci/gate.sh` runs
   TreeAMR's script on this repository and posts the commit status `gate`.
 - *Scheduled*, on GitHub, daily when `main` changed and every Monday: the
-  gate tier on Linux at one thread and at four, bounds-checked, on macOS
-  (the arm64 reduction claim below), and with coverage; and the viewers.
+  gate tier on Linux at one thread and at four, bounds-checked, and with
+  coverage; and the viewers. On arm64, where a total differs in its last
+  bits (below), only the local run tests.
 
 **Code coverage runs on one Linux cell of the schedule, at one thread,
 without forced bounds checks, and must stay off the threaded one.**
@@ -3260,9 +3261,8 @@ move a measured number. `CI.yml`'s comments state the arrangement, not how
 it was arrived at; the history is in
 [HISTORY.md](HISTORY.md#testing-and-ci).
 
-**CI builds precompiled code for one fixed CPU per OS**:
-`JULIA_CPU_TARGET=x86-64-v3` on Linux (AVX2 and FMA, which every runner
-has) and `apple-m1` on macOS (the oldest Apple Silicon). GitHub's
+**CI builds precompiled code for one fixed CPU**:
+`JULIA_CPU_TARGET=x86-64-v3` (AVX2 and FMA, which every runner has). GitHub's
 `ubuntu-latest` runners do not all have the same CPU, and code built for
 `native` is refused by a runner with a different one, so a cache *hit*
 could still mean every package rebuilt — 7 minutes of CairoMakie in the
@@ -3274,9 +3274,8 @@ bounds the suite asserts already allow (below). The target is part of the
 cache key (`cache-name`): Julia does not refuse a cached file built for a
 different target as long as the CPU can run it, so without the key a
 change of target would go on restoring the old files. Each job prints its
-runner's CPU before the cache step. On Linux the cache now holds across
-CPU models; on macOS it has in TreeWave, whose cell has run on both an
-M1 and an M2 Pro **(open: here, until it has run twice on `main`)**. The history is in
+runner's CPU before the cache step. The cache now holds across CPU
+models. The history is in
 [HISTORY.md](HISTORY.md#precompiled-code-and-mixed-runners).
 
 **Across machines the numbers are *not* bit-identical**, which is a trap
